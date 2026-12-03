@@ -207,6 +207,20 @@ export async function processSequentialDecision(params: {
         if (pass.status !== 'pending_teacher') {
           throw new Error('Pass is no longer awaiting Class Teacher decision.');
         }
+        if (pass.assignedTeacherUid && pass.assignedTeacherUid !== actorUid) {
+          const taRef = doc(
+            db,
+            'teacherAssignments',
+            `ta_sem${pass.semesterNumber}_${pass.divisionName}_${pass.academicYearId}`
+          );
+          const taSnap = await tx.get(taRef);
+          const taData = taSnap.exists() ? taSnap.data() : null;
+          if (!taData || !taData.active || taData.teacherUid !== actorUid) {
+            throw new Error(
+              `This gate pass is assigned to another Class Teacher for Sem ${pass.semesterNumber} Div ${pass.divisionName}.`
+            );
+          }
+        }
         if (decision === 'approved') {
           tx.update(passRef, {
             status: 'pending_hod',
@@ -258,7 +272,6 @@ export async function processSequentialDecision(params: {
           throw new Error('Pass is no longer awaiting Parent/Guardian confirmation.');
         }
         if (
-          pass.guardianUid &&
           pass.guardianUid !== actorUid &&
           pass.guardianEmail.toLowerCase() !== actorEmail.toLowerCase()
         ) {
@@ -486,6 +499,22 @@ export async function revokeActiveGatePass(params: {
       if (pass.status !== 'approved_qr_ready') {
         throw new Error('Only active un-exited QR passes can be revoked.');
       }
+      if (!['super_admin', 'hod', 'class_teacher'].includes(params.actorRole)) {
+        throw new Error('Only Super Admin, HOD, or Class Teacher can revoke an active QR pass.');
+      }
+
+      const tokenRef = params.tokenId ? doc(db, 'gatePassTokens', params.tokenId) : null;
+      let canUpdateToken = false;
+      if (tokenRef) {
+        const tokenSnap = await tx.get(tokenRef);
+        if (tokenSnap.exists()) {
+          const tokenStatus = tokenSnap.data().status as string;
+          if (['used', 'revoked', 'expired'].includes(tokenStatus)) {
+            throw new Error(`Cannot revoke pass because QR token is already ${tokenStatus}.`);
+          }
+          canUpdateToken = true;
+        }
+      }
 
       const now = serverTimestamp();
       tx.update(passRef, {
@@ -497,8 +526,8 @@ export async function revokeActiveGatePass(params: {
         updatedAt: now,
       });
 
-      if (params.tokenId) {
-        tx.update(doc(db, 'gatePassTokens', params.tokenId), {
+      if (tokenRef && canUpdateToken) {
+        tx.update(tokenRef, {
           status: 'revoked',
           revokedAt: now,
           revokedByUid: params.actorUid,

@@ -80,7 +80,8 @@ export const StudentPortalPanel: React.FC<StudentPortalPanelProps> = ({
       (ta) =>
         ta.active &&
         ta.semesterNumber === studentRecord.semesterNumber &&
-        ta.divisionName === studentRecord.divisionName
+        ta.divisionName === studentRecord.divisionName &&
+        ta.academicYearId === studentRecord.academicYearId
     );
 
     const syntheticGuardian: GuardianRecord = {

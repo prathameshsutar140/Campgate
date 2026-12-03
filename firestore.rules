@@ -77,6 +77,21 @@ service cloud.firestore {
       return isSuperAdmin() || isHod() || isClassTeacher();
     }
 
+    function canClassTeacherDecidePass(passData) {
+      let taId = 'ta_sem' + string(passData.semesterNumber) + '_' + passData.divisionName + '_' + passData.academicYearId;
+      return isClassTeacher()
+        && (
+          !('assignedTeacherUid' in passData)
+          || passData.assignedTeacherUid == null
+          || passData.assignedTeacherUid == request.auth.uid
+          || (
+            exists(/databases/$(database)/documents/teacherAssignments/$(taId))
+            && get(/databases/$(database)/documents/teacherAssignments/$(taId)).data.active == true
+            && get(/databases/$(database)/documents/teacherAssignments/$(taId)).data.teacherUid == request.auth.uid
+          )
+        );
+    }
+
     function isValidRole(r) {
       return r in ['super_admin', 'hod', 'class_teacher', 'student', 'guardian', 'security_guard'];
     }
@@ -564,7 +579,6 @@ service cloud.firestore {
             && existing().email == request.auth.token.email
             && incoming().status == 'claimed'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
-            && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
           )
         );
       allow delete: if false;
@@ -766,19 +780,9 @@ service cloud.firestore {
         && (
           isSuperAdmin()
           || (
-            isClassTeacher()
+            canClassTeacherDecidePass(existing())
             && existing().status == 'pending_teacher'
             && existing().currentStage == 'class_teacher'
-            && (
-              !('assignedTeacherUid' in existing())
-              || existing().assignedTeacherUid == null
-              || existing().assignedTeacherUid == request.auth.uid
-              || (
-                exists(/databases/$(database)/documents/teacherAssignments/$('ta_sem' + string(existing().semesterNumber) + '_' + existing().divisionName + '_' + existing().academicYearId))
-                && get(/databases/$(database)/documents/teacherAssignments/$('ta_sem' + string(existing().semesterNumber) + '_' + existing().divisionName + '_' + existing().academicYearId)).data.active == true
-                && get(/databases/$(database)/documents/teacherAssignments/$('ta_sem' + string(existing().semesterNumber) + '_' + existing().divisionName + '_' + existing().academicYearId)).data.teacherUid == request.auth.uid
-              )
-            )
             && (
               (incoming().status == 'pending_hod' && incoming().currentStage == 'hod' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'assignedTeacherUid', 'version', 'lastActionByUid', 'updatedAt']))
               || (incoming().status == 'rejected' && incoming().currentStage == 'closed' && incoming().rejectedByRole == 'class_teacher' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'assignedTeacherUid', 'rejectedByRole', 'rejectionReason', 'version', 'lastActionByUid', 'updatedAt']))
@@ -799,7 +803,7 @@ service cloud.firestore {
             && existing().currentStage == 'guardian'
             && (existing().guardianUid == request.auth.uid || existing().guardianEmail == request.auth.token.email)
             && (
-              (incoming().status == 'approved_qr_ready' && incoming().currentStage == 'qr_active' && incoming().qrTokenId is string && existsAfter(/databases/$(database)/documents/gatePassTokens/$(incoming().qrTokenId)) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'guardianUid', 'qrTokenId', 'version', 'lastActionByUid', 'updatedAt']))
+              (incoming().status == 'approved_qr_ready' && incoming().currentStage == 'qr_active' && isValidId(incoming().qrTokenId) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'guardianUid', 'qrTokenId', 'version', 'lastActionByUid', 'updatedAt']))
               || (incoming().status == 'rejected' && incoming().currentStage == 'closed' && incoming().rejectedByRole == 'guardian' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'guardianUid', 'rejectedByRole', 'rejectionReason', 'version', 'lastActionByUid', 'updatedAt']))
             )
           )
