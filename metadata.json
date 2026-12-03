@@ -1,0 +1,6 @@
+{
+  "name": "CampusGate",
+  "description": "Digital Gate Pass Management System for SES Polytechnic College, Solapur (Department of Computer Technology).",
+  "requestFramePermissions": ["camera"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

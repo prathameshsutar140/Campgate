@@ -1,0 +1,433 @@
+{
+  "entities": {
+    "Institution": {
+      "title": "Institution",
+      "description": "Polytechnic institution configuration record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "code": { "type": "string", "minLength": 2, "maxLength": 32 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "state": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "country": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "code", "city", "state", "country", "active", "createdAt", "updatedAt"]
+    },
+    "AcademicYear": {
+      "title": "AcademicYear",
+      "description": "Academic year for Computer Technology diploma batches",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "institutionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "label": { "type": "string", "minLength": 4, "maxLength": 32 },
+        "isCurrent": { "type": "boolean" },
+        "startDate": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "endDate": { "type": "string", "minLength": 8, "maxLength": 32 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "institutionId", "label", "isCurrent", "startDate", "endDate", "createdAt", "updatedAt"]
+    },
+    "Branch": {
+      "title": "Branch",
+      "description": "Academic department branch (Computer Technology only)",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "institutionId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "code": { "type": "string", "enum": ["CO"] },
+        "hodUid": { "type": "string", "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "institutionId", "name", "code", "active", "createdAt", "updatedAt"]
+    },
+    "Semester": {
+      "title": "Semester",
+      "description": "Semester 1 to 6 under Computer Technology",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "number": { "type": "integer" },
+        "label": { "type": "string", "minLength": 3, "maxLength": 32 },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "branchId", "number", "label", "active", "createdAt"]
+    },
+    "Division": {
+      "title": "Division",
+      "description": "Class division A or B per semester",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "semesterId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "semesterNumber": { "type": "integer" },
+        "name": { "type": "string", "enum": ["A", "B"] },
+        "academicYearId": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "active": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "semesterId", "branchId", "semesterNumber", "name", "academicYearId", "active", "createdAt"]
+    },
+    "User": {
+      "title": "User",
+      "description": "Authenticated user profile with strict 6-role RBAC",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "role": { "type": "string", "enum": ["super_admin", "hod", "class_teacher", "student", "guardian", "security_guard"] },
+        "branchCode": { "type": "string", "enum": ["CO"] },
+        "status": { "type": "string", "enum": ["active", "suspended", "pending_activation"] },
+        "invitationId": { "type": "string", "maxLength": 128 },
+        "fcmTokens": { "type": "array" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "fullName", "role", "branchCode", "status", "createdAt", "updatedAt"]
+    },
+    "Invitation": {
+      "title": "Invitation",
+      "description": "Teacher or admin issued account activation invitation",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["hod", "class_teacher", "student", "guardian", "security_guard"] },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 24 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "guardianId": { "type": "string", "maxLength": 128 },
+        "tokenHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["pending", "claimed", "revoked", "expired"] },
+        "issuedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "email", "role", "fullName", "tokenHash", "status", "issuedByUid", "expiresAt", "createdAt", "updatedAt"]
+    },
+    "Student": {
+      "title": "Student",
+      "description": "Computer Technology student academic record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "institutionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchCode": { "type": "string", "enum": ["CO"] },
+        "academicYearId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "semesterNumber": { "type": "integer" },
+        "divisionName": { "type": "string", "enum": ["A", "B"] },
+        "rollNumber": { "type": "string", "minLength": 1, "maxLength": 32, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "enrollmentNo": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "guardianIds": { "type": "array" },
+        "activationStatus": { "type": "string", "enum": ["invited", "active", "suspended"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "institutionId", "branchId", "branchCode", "academicYearId", "semesterNumber", "divisionName", "rollNumber", "enrollmentNo", "fullName", "email", "phone", "guardianIds", "activationStatus", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "Guardian": {
+      "title": "Guardian",
+      "description": "Registered parent or legal guardian record",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "uid": { "type": "string", "maxLength": 128 },
+        "fullName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "email": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "relation": { "type": "string", "enum": ["Father", "Mother", "Guardian"] },
+        "address": { "type": "string", "maxLength": 240 },
+        "activationStatus": { "type": "string", "enum": ["invited", "active", "suspended"] },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "fullName", "email", "phone", "relation", "activationStatus", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "StudentGuardian": {
+      "title": "StudentGuardian",
+      "description": "Verified mapping between a student and guardian",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentUid": { "type": "string", "maxLength": 128 },
+        "studentEmail": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "guardianId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "guardianUid": { "type": "string", "maxLength": 128 },
+        "guardianEmail": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "relation": { "type": "string", "enum": ["Father", "Mother", "Guardian"] },
+        "isPrimary": { "type": "boolean" },
+        "verified": { "type": "boolean" },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "studentId", "guardianId", "guardianEmail", "relation", "isPrimary", "verified", "createdByUid", "createdAt"]
+    },
+    "TeacherAssignment": {
+      "title": "TeacherAssignment",
+      "description": "Assignment of a Class Teacher to a semester and division",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "teacherUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "teacherName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "teacherEmail": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchCode": { "type": "string", "enum": ["CO"] },
+        "semesterNumber": { "type": "integer" },
+        "divisionName": { "type": "string", "enum": ["A", "B"] },
+        "academicYearId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "active": { "type": "boolean" },
+        "assignedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "teacherUid", "teacherName", "teacherEmail", "branchId", "branchCode", "semesterNumber", "divisionName", "academicYearId", "active", "assignedByUid", "createdAt", "updatedAt"]
+    },
+    "GatePassRequest": {
+      "title": "GatePassRequest",
+      "description": "Sequential gate pass request with optimistic version locking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "passNumber": { "type": "string", "minLength": 4, "maxLength": 40 },
+        "institutionId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "branchCode": { "type": "string", "enum": ["CO"] },
+        "academicYearId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "semesterNumber": { "type": "integer" },
+        "divisionName": { "type": "string", "enum": ["A", "B"] },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "rollNumber": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "assignedTeacherUid": { "type": "string", "maxLength": 128 },
+        "hodUid": { "type": "string", "maxLength": 128 },
+        "guardianId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "guardianUid": { "type": "string", "maxLength": 128 },
+        "guardianEmail": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "reasonCategory": { "type": "string", "enum": ["Medical", "Family Emergency", "Official Duty", "Personal", "Academic"] },
+        "reasonDetails": { "type": "string", "minLength": 5, "maxLength": 500 },
+        "requestedExitAt": { "type": "string", "format": "date-time" },
+        "expectedReturnAt": { "type": "string", "format": "date-time" },
+        "status": { "type": "string", "enum": ["pending_teacher", "pending_hod", "pending_guardian", "approved_qr_ready", "exited", "completed", "rejected", "revoked", "expired"] },
+        "currentStage": { "type": "string", "enum": ["class_teacher", "hod", "guardian", "qr_active", "exited", "closed"] },
+        "rejectedByRole": { "type": "string", "maxLength": 32 },
+        "rejectionReason": { "type": "string", "maxLength": 400 },
+        "qrTokenId": { "type": "string", "maxLength": 128 },
+        "version": { "type": "integer" },
+        "lastActionByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "passNumber", "institutionId", "branchId", "branchCode", "academicYearId", "semesterNumber", "divisionName", "studentId", "studentUid", "studentName", "rollNumber", "guardianId", "guardianEmail", "reasonCategory", "reasonDetails", "requestedExitAt", "expectedReturnAt", "status", "currentStage", "version", "lastActionByUid", "createdAt", "updatedAt"]
+    },
+    "GatePassApproval": {
+      "title": "GatePassApproval",
+      "description": "Immutable approval or rejection decision record per stage",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "passId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "stage": { "type": "string", "enum": ["class_teacher", "hod", "guardian"] },
+        "decision": { "type": "string", "enum": ["approved", "rejected"] },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "actorRole": { "type": "string", "enum": ["class_teacher", "hod", "guardian"] },
+        "remarks": { "type": "string", "maxLength": 400 },
+        "expectedVersion": { "type": "integer" },
+        "decidedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "passId", "studentUid", "stage", "decision", "actorUid", "actorName", "actorRole", "expectedVersion", "decidedAt"]
+    },
+    "GatePassToken": {
+      "title": "GatePassToken",
+      "description": "Hashed opaque QR token state; never contains plaintext token or student PII",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "passId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "tokenHash": { "type": "string", "minLength": 64, "maxLength": 64 },
+        "status": { "type": "string", "enum": ["active", "exited", "used", "revoked", "expired"] },
+        "exitUsed": { "type": "boolean" },
+        "returnUsed": { "type": "boolean" },
+        "expiresAt": { "type": "string", "format": "date-time" },
+        "exitedAt": { "type": "string", "format": "date-time" },
+        "returnedAt": { "type": "string", "format": "date-time" },
+        "revokedAt": { "type": "string", "format": "date-time" },
+        "revokedByUid": { "type": "string", "maxLength": 128 },
+        "revocationReason": { "type": "string", "maxLength": 300 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "passId", "studentId", "studentUid", "tokenHash", "status", "exitUsed", "returnUsed", "expiresAt", "createdAt", "updatedAt"]
+    },
+    "GateMovement": {
+      "title": "GateMovement",
+      "description": "Gate exit, return, and invalid scan audit events separate from attendance",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "passId": { "type": "string", "maxLength": 128 },
+        "tokenId": { "type": "string", "maxLength": 128 },
+        "studentId": { "type": "string", "maxLength": 128 },
+        "studentUid": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "maxLength": 120 },
+        "rollNumber": { "type": "string", "maxLength": 32 },
+        "semesterNumber": { "type": "integer" },
+        "divisionName": { "type": "string", "maxLength": 8 },
+        "movementType": { "type": "string", "enum": ["exit", "return", "invalid_attempt"] },
+        "guardUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "guardName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "scanResult": { "type": "string", "enum": ["valid_exit", "valid_return", "rejected_invalid", "rejected_expired", "rejected_revoked", "rejected_duplicate", "rejected_return_before_exit"] },
+        "remarks": { "type": "string", "maxLength": 300 },
+        "expectedReturnAt": { "type": "string", "format": "date-time" },
+        "actualTime": { "type": "string", "format": "date-time" },
+        "isLateReturn": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "movementType", "guardUid", "guardName", "scanResult", "isLateReturn", "createdAt"]
+    },
+    "AttendanceRecord": {
+      "title": "AttendanceRecord",
+      "description": "Class attendance records kept strictly separate from gate movements",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "studentId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "studentUid": { "type": "string", "maxLength": 128 },
+        "studentName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "rollNumber": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "branchCode": { "type": "string", "enum": ["CO"] },
+        "semesterNumber": { "type": "integer" },
+        "divisionName": { "type": "string", "enum": ["A", "B"] },
+        "academicYearId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "date": { "type": "string", "minLength": 10, "maxLength": 10 },
+        "status": { "type": "string", "enum": ["present", "absent", "excused_gate_pass"] },
+        "markedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "remarks": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "studentId", "studentName", "rollNumber", "branchCode", "semesterNumber", "divisionName", "academicYearId", "date", "status", "markedByUid", "createdAt", "updatedAt"]
+    },
+    "Notification": {
+      "title": "Notification",
+      "description": "In-app and push notification records",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "recipientEmail": { "type": "string", "maxLength": 160 },
+        "recipientRole": { "type": "string", "enum": ["super_admin", "hod", "class_teacher", "student", "guardian", "security_guard"] },
+        "passId": { "type": "string", "maxLength": 128 },
+        "eventType": { "type": "string", "enum": ["request_submitted", "teacher_approved", "teacher_rejected", "hod_approved", "hod_rejected", "guardian_confirmed", "guardian_rejected", "qr_generated", "pass_revoked", "exit_confirmed", "return_confirmed"] },
+        "title": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "body": { "type": "string", "minLength": 2, "maxLength": 500 },
+        "read": { "type": "boolean" },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "recipientRole", "eventType", "title", "body", "read", "createdAt"]
+    },
+    "NotificationDelivery": {
+      "title": "NotificationDelivery",
+      "description": "Per-channel notification delivery status tracking",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "notificationId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "recipientUid": { "type": "string", "maxLength": 128 },
+        "channel": { "type": "string", "enum": ["in_app", "fcm_web_push", "sms", "email"] },
+        "status": { "type": "string", "enum": ["delivered", "queued", "failed", "unconfigured"] },
+        "providerMessage": { "type": "string", "maxLength": 240 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "notificationId", "channel", "status", "createdAt"]
+    },
+    "AuditLog": {
+      "title": "AuditLog",
+      "description": "Append-only security and workflow audit log",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "actorRole": { "type": "string", "maxLength": 32 },
+        "actorEmail": { "type": "string", "maxLength": 160 },
+        "action": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "targetCollection": { "type": "string", "minLength": 2, "maxLength": 64 },
+        "targetId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "details": { "type": "string", "maxLength": 600 },
+        "severity": { "type": "string", "enum": ["info", "warning", "security"] },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "actorUid", "actorRole", "action", "targetCollection", "targetId", "severity", "createdAt"]
+    },
+    "SystemSetting": {
+      "title": "SystemSetting",
+      "description": "Global CampusGate policy and QR expiry settings",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "institutionName": { "type": "string", "minLength": 2, "maxLength": 160 },
+        "departmentName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "departmentCode": { "type": "string", "enum": ["CO"] },
+        "qrExpiryMinutes": { "type": "integer" },
+        "maxDailyPassesPerStudent": { "type": "integer" },
+        "allowSameDayReturnOnly": { "type": "boolean" },
+        "lateReturnGraceMinutes": { "type": "integer" },
+        "appCheckEnforced": { "type": "boolean" },
+        "smsProviderConfigured": { "type": "boolean" },
+        "emailProviderConfigured": { "type": "boolean" },
+        "updatedByUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "institutionName", "departmentName", "departmentCode", "qrExpiryMinutes", "maxDailyPassesPerStudent", "allowSameDayReturnOnly", "lateReturnGraceMinutes", "appCheckEnforced", "smsProviderConfigured", "emailProviderConfigured", "updatedByUid", "updatedAt"]
+    }
+  },
+  "firestore": {
+    "/institutions/{institutionId}": { "schema": { "$ref": "#/entities/Institution" }, "description": "Institution metadata" },
+    "/academicYears/{yearId}": { "schema": { "$ref": "#/entities/AcademicYear" }, "description": "Academic year configurations" },
+    "/branches/{branchId}": { "schema": { "$ref": "#/entities/Branch" }, "description": "Computer Technology branch configuration" },
+    "/semesters/{semesterId}": { "schema": { "$ref": "#/entities/Semester" }, "description": "Semesters 1 to 6" },
+    "/divisions/{divisionId}": { "schema": { "$ref": "#/entities/Division" }, "description": "Divisions A and B" },
+    "/users/{uid}": { "schema": { "$ref": "#/entities/User" }, "description": "User profiles and RBAC role assignments" },
+    "/invitations/{inviteId}": { "schema": { "$ref": "#/entities/Invitation" }, "description": "Secure activation invitations" },
+    "/students/{studentId}": { "schema": { "$ref": "#/entities/Student" }, "description": "Student records" },
+    "/guardians/{guardianId}": { "schema": { "$ref": "#/entities/Guardian" }, "description": "Guardian records" },
+    "/studentGuardians/{linkId}": { "schema": { "$ref": "#/entities/StudentGuardian" }, "description": "Student-Guardian relationships" },
+    "/teacherAssignments/{assignmentId}": { "schema": { "$ref": "#/entities/TeacherAssignment" }, "description": "Class Teacher semester/division mappings" },
+    "/gatePassRequests/{passId}": { "schema": { "$ref": "#/entities/GatePassRequest" }, "description": "Gate pass requests and sequential state" },
+    "/gatePassApprovals/{approvalId}": { "schema": { "$ref": "#/entities/GatePassApproval" }, "description": "Sequential approval/rejection records" },
+    "/gatePassTokens/{tokenId}": { "schema": { "$ref": "#/entities/GatePassToken" }, "description": "Hashed opaque QR tokens" },
+    "/gateMovements/{movementId}": { "schema": { "$ref": "#/entities/GateMovement" }, "description": "Security gate exit/return/invalid scan logs" },
+    "/attendanceRecords/{recordId}": { "schema": { "$ref": "#/entities/AttendanceRecord" }, "description": "Class attendance records" },
+    "/notifications/{notificationId}": { "schema": { "$ref": "#/entities/Notification" }, "description": "User notifications" },
+    "/notificationDeliveries/{deliveryId}": { "schema": { "$ref": "#/entities/NotificationDelivery" }, "description": "Delivery telemetry per channel" },
+    "/auditLogs/{logId}": { "schema": { "$ref": "#/entities/AuditLog" }, "description": "Append-only audit trail" },
+    "/systemSettings/{settingId}": { "schema": { "$ref": "#/entities/SystemSetting" }, "description": "System policy settings" }
+  }
+}

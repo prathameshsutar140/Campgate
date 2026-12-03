@@ -1,0 +1,1053 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Pillar 4.1: Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Startup connectivity check
+    match /test/connection {
+      allow get: if true;
+    }
+
+    // --- Phase 3: Global Hardened Primitives ---
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isBootstrapAdmin() {
+      return isVerifiedUser() && request.auth.token.email == 'sutardeepa470@gmail.com';
+    }
+
+    function userExists() {
+      return isVerifiedUser() && exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    function userDoc() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+
+    function hasActiveRole(roleName) {
+      return userExists() && userDoc().role == roleName && userDoc().status == 'active';
+    }
+
+    function isSuperAdmin() {
+      return isBootstrapAdmin() || hasActiveRole('super_admin');
+    }
+
+    function isHod() {
+      return hasActiveRole('hod');
+    }
+
+    function isClassTeacher() {
+      return hasActiveRole('class_teacher');
+    }
+
+    function isStudent() {
+      return hasActiveRole('student');
+    }
+
+    function isGuardian() {
+      return hasActiveRole('guardian');
+    }
+
+    function isSecurityGuard() {
+      return hasActiveRole('security_guard');
+    }
+
+    function isAcademicStaff() {
+      return isSuperAdmin() || isHod() || isClassTeacher();
+    }
+
+    function isValidRole(r) {
+      return r in ['super_admin', 'hod', 'class_teacher', 'student', 'guardian', 'security_guard'];
+    }
+
+    function isValidString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    function isValidEmail(val) {
+      return val is string && val.size() >= 5 && val.size() <= 160;
+    }
+
+    // --- Entity Validation Blueprints (Pillar 2) ---
+
+    function isValidInstitution(data) {
+      return data.keys().hasAll(['id', 'name', 'code', 'city', 'state', 'country', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'code', 'city', 'state', 'country', 'active', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidString(data.name, 2, 160)
+        && isValidString(data.code, 2, 32)
+        && isValidString(data.city, 2, 64)
+        && isValidString(data.state, 2, 64)
+        && isValidString(data.country, 2, 64)
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAcademicYear(data) {
+      return data.keys().hasAll(['id', 'institutionId', 'label', 'isCurrent', 'startDate', 'endDate', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'institutionId', 'label', 'isCurrent', 'startDate', 'endDate', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.institutionId)
+        && isValidString(data.label, 4, 32)
+        && data.isCurrent is bool
+        && isValidString(data.startDate, 8, 32)
+        && isValidString(data.endDate, 8, 32)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBranch(data) {
+      return data.keys().hasAll(['id', 'institutionId', 'name', 'code', 'active', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'institutionId', 'name', 'code', 'hodUid', 'active', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.institutionId)
+        && isValidString(data.name, 2, 100)
+        && data.code == 'CO'
+        && (!('hodUid' in data) || data.hodUid == null || isValidId(data.hodUid))
+        && data.active is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidSemester(data) {
+      return data.keys().hasAll(['id', 'branchId', 'number', 'label', 'active', 'createdAt'])
+        && data.keys().hasOnly(['id', 'branchId', 'number', 'label', 'active', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.branchId)
+        && data.number is int && data.number >= 1 && data.number <= 6
+        && isValidString(data.label, 3, 32)
+        && data.active is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidDivision(data) {
+      return data.keys().hasAll(['id', 'semesterId', 'branchId', 'semesterNumber', 'name', 'academicYearId', 'active', 'createdAt'])
+        && data.keys().hasOnly(['id', 'semesterId', 'branchId', 'semesterNumber', 'name', 'academicYearId', 'active', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.semesterId)
+        && isValidId(data.branchId)
+        && data.semesterNumber is int && data.semesterNumber >= 1 && data.semesterNumber <= 6
+        && data.name in ['A', 'B']
+        && isValidId(data.academicYearId)
+        && data.active is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'fullName', 'role', 'branchCode', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'fullName', 'phone', 'role', 'branchCode', 'status', 'invitationId', 'fcmTokens', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isValidEmail(data.email)
+        && isValidString(data.fullName, 2, 120)
+        && (!('phone' in data) || isValidString(data.phone, 0, 24))
+        && isValidRole(data.role)
+        && data.branchCode == 'CO'
+        && data.status in ['active', 'suspended', 'pending_activation']
+        && (!('invitationId' in data) || isValidId(data.invitationId))
+        && (!('fcmTokens' in data) || (data.fcmTokens is list && data.fcmTokens.size() <= 5 && (data.fcmTokens.size() == 0 || isValidString(data.fcmTokens[0], 10, 512))))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidInvitation(data) {
+      return data.keys().hasAll(['id', 'email', 'role', 'fullName', 'tokenHash', 'status', 'issuedByUid', 'expiresAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'email', 'role', 'fullName', 'phone', 'studentId', 'guardianId', 'tokenHash', 'status', 'issuedByUid', 'expiresAt', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidEmail(data.email)
+        && data.role in ['hod', 'class_teacher', 'student', 'guardian', 'security_guard']
+        && isValidString(data.fullName, 2, 120)
+        && (!('phone' in data) || isValidString(data.phone, 0, 24))
+        && (!('studentId' in data) || data.studentId == null || isValidId(data.studentId))
+        && (!('guardianId' in data) || data.guardianId == null || isValidId(data.guardianId))
+        && data.tokenHash is string && data.tokenHash.size() == 64 && data.tokenHash.matches('^[a-f0-9]{64}$')
+        && data.status in ['pending', 'claimed', 'revoked', 'expired']
+        && isValidId(data.issuedByUid)
+        && data.expiresAt is timestamp
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudent(data) {
+      return data.keys().hasAll(['id', 'institutionId', 'branchId', 'branchCode', 'academicYearId', 'semesterNumber', 'divisionName', 'rollNumber', 'enrollmentNo', 'fullName', 'email', 'phone', 'guardianIds', 'activationStatus', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'uid', 'institutionId', 'branchId', 'branchCode', 'academicYearId', 'semesterNumber', 'divisionName', 'rollNumber', 'enrollmentNo', 'fullName', 'email', 'phone', 'guardianIds', 'activationStatus', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && (!('uid' in data) || data.uid == null || isValidId(data.uid))
+        && isValidId(data.institutionId)
+        && isValidId(data.branchId)
+        && data.branchCode == 'CO'
+        && isValidId(data.academicYearId)
+        && data.semesterNumber is int && data.semesterNumber >= 1 && data.semesterNumber <= 6
+        && data.divisionName in ['A', 'B']
+        && isValidId(data.rollNumber) && data.rollNumber.size() <= 32
+        && isValidString(data.enrollmentNo, 2, 40)
+        && isValidString(data.fullName, 2, 120)
+        && isValidEmail(data.email)
+        && isValidString(data.phone, 7, 24)
+        && data.guardianIds is list && data.guardianIds.size() <= 4 && (data.guardianIds.size() == 0 || isValidId(data.guardianIds[0]))
+        && data.activationStatus in ['invited', 'active', 'suspended']
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGuardian(data) {
+      return data.keys().hasAll(['id', 'fullName', 'email', 'phone', 'relation', 'activationStatus', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'uid', 'fullName', 'email', 'phone', 'relation', 'address', 'activationStatus', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && (!('uid' in data) || data.uid == null || isValidId(data.uid))
+        && isValidString(data.fullName, 2, 120)
+        && isValidEmail(data.email)
+        && isValidString(data.phone, 7, 24)
+        && data.relation in ['Father', 'Mother', 'Guardian']
+        && (!('address' in data) || isValidString(data.address, 0, 240))
+        && data.activationStatus in ['invited', 'active', 'suspended']
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidStudentGuardian(data) {
+      return data.keys().hasAll(['id', 'studentId', 'guardianId', 'guardianEmail', 'relation', 'isPrimary', 'verified', 'createdByUid', 'createdAt'])
+        && data.keys().hasOnly(['id', 'studentId', 'studentUid', 'studentEmail', 'guardianId', 'guardianUid', 'guardianEmail', 'relation', 'isPrimary', 'verified', 'createdByUid', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.studentId)
+        && (!('studentUid' in data) || data.studentUid == null || isValidId(data.studentUid))
+        && (!('studentEmail' in data) || data.studentEmail == null || isValidEmail(data.studentEmail))
+        && isValidId(data.guardianId)
+        && (!('guardianUid' in data) || data.guardianUid == null || isValidId(data.guardianUid))
+        && isValidEmail(data.guardianEmail)
+        && data.relation in ['Father', 'Mother', 'Guardian']
+        && data.isPrimary is bool
+        && data.verified is bool
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidTeacherAssignment(data) {
+      return data.keys().hasAll(['id', 'teacherUid', 'teacherName', 'teacherEmail', 'branchId', 'branchCode', 'semesterNumber', 'divisionName', 'academicYearId', 'active', 'assignedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'teacherUid', 'teacherName', 'teacherEmail', 'branchId', 'branchCode', 'semesterNumber', 'divisionName', 'academicYearId', 'active', 'assignedByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.teacherUid)
+        && isValidString(data.teacherName, 2, 120)
+        && isValidEmail(data.teacherEmail)
+        && isValidId(data.branchId)
+        && data.branchCode == 'CO'
+        && data.semesterNumber is int && data.semesterNumber >= 1 && data.semesterNumber <= 6
+        && data.divisionName in ['A', 'B']
+        && isValidId(data.academicYearId)
+        && data.active is bool
+        && isValidId(data.assignedByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGatePassRequest(data) {
+      return data.keys().hasAll(['id', 'passNumber', 'institutionId', 'branchId', 'branchCode', 'academicYearId', 'semesterNumber', 'divisionName', 'studentId', 'studentUid', 'studentName', 'rollNumber', 'guardianId', 'guardianEmail', 'reasonCategory', 'reasonDetails', 'requestedExitAt', 'expectedReturnAt', 'status', 'currentStage', 'version', 'lastActionByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'passNumber', 'institutionId', 'branchId', 'branchCode', 'academicYearId', 'semesterNumber', 'divisionName', 'studentId', 'studentUid', 'studentName', 'rollNumber', 'assignedTeacherUid', 'hodUid', 'guardianId', 'guardianUid', 'guardianEmail', 'reasonCategory', 'reasonDetails', 'requestedExitAt', 'expectedReturnAt', 'status', 'currentStage', 'rejectedByRole', 'rejectionReason', 'qrTokenId', 'version', 'lastActionByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidString(data.passNumber, 4, 40)
+        && isValidId(data.institutionId)
+        && isValidId(data.branchId)
+        && data.branchCode == 'CO'
+        && isValidId(data.academicYearId)
+        && data.semesterNumber is int && data.semesterNumber >= 1 && data.semesterNumber <= 6
+        && data.divisionName in ['A', 'B']
+        && isValidId(data.studentId)
+        && isValidId(data.studentUid)
+        && isValidString(data.studentName, 2, 120)
+        && isValidId(data.rollNumber) && data.rollNumber.size() <= 32
+        && (!('assignedTeacherUid' in data) || data.assignedTeacherUid == null || isValidId(data.assignedTeacherUid))
+        && (!('hodUid' in data) || data.hodUid == null || isValidId(data.hodUid))
+        && isValidId(data.guardianId)
+        && (!('guardianUid' in data) || data.guardianUid == null || isValidId(data.guardianUid))
+        && isValidEmail(data.guardianEmail)
+        && data.reasonCategory in ['Medical', 'Family Emergency', 'Official Duty', 'Personal', 'Academic']
+        && isValidString(data.reasonDetails, 5, 500)
+        && data.requestedExitAt is timestamp
+        && data.expectedReturnAt is timestamp
+        && data.status in ['pending_teacher', 'pending_hod', 'pending_guardian', 'approved_qr_ready', 'exited', 'completed', 'rejected', 'revoked', 'expired']
+        && data.currentStage in ['class_teacher', 'hod', 'guardian', 'qr_active', 'exited', 'closed']
+        && (!('rejectedByRole' in data) || data.rejectedByRole == null || data.rejectedByRole in ['class_teacher', 'hod', 'guardian', 'super_admin'])
+        && (!('rejectionReason' in data) || data.rejectionReason == null || isValidString(data.rejectionReason, 0, 400))
+        && (!('qrTokenId' in data) || data.qrTokenId == null || isValidId(data.qrTokenId))
+        && data.version is int && data.version >= 1
+        && isValidId(data.lastActionByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGatePassApproval(data) {
+      return data.keys().hasAll(['id', 'passId', 'studentUid', 'stage', 'decision', 'actorUid', 'actorName', 'actorRole', 'expectedVersion', 'decidedAt'])
+        && data.keys().hasOnly(['id', 'passId', 'studentUid', 'stage', 'decision', 'actorUid', 'actorName', 'actorRole', 'remarks', 'expectedVersion', 'decidedAt'])
+        && isValidId(data.id)
+        && isValidId(data.passId)
+        && isValidId(data.studentUid)
+        && data.stage in ['class_teacher', 'hod', 'guardian']
+        && data.decision in ['approved', 'rejected']
+        && isValidId(data.actorUid)
+        && isValidString(data.actorName, 2, 120)
+        && data.actorRole in ['class_teacher', 'hod', 'guardian']
+        && (!('remarks' in data) || data.remarks == null || isValidString(data.remarks, 0, 400))
+        && data.expectedVersion is int && data.expectedVersion >= 1
+        && data.decidedAt is timestamp;
+    }
+
+    function isValidGatePassToken(data) {
+      return data.keys().hasAll(['id', 'passId', 'studentId', 'studentUid', 'tokenHash', 'status', 'exitUsed', 'returnUsed', 'expiresAt', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'passId', 'studentId', 'studentUid', 'tokenHash', 'status', 'exitUsed', 'returnUsed', 'expiresAt', 'exitedAt', 'returnedAt', 'revokedAt', 'revokedByUid', 'revocationReason', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.passId)
+        && isValidId(data.studentId)
+        && isValidId(data.studentUid)
+        && data.tokenHash is string && data.tokenHash.size() == 64 && data.tokenHash.matches('^[a-f0-9]{64}$')
+        && data.status in ['active', 'exited', 'used', 'revoked', 'expired']
+        && data.exitUsed is bool
+        && data.returnUsed is bool
+        && data.expiresAt is timestamp
+        && (!('exitedAt' in data) || data.exitedAt == null || data.exitedAt is timestamp)
+        && (!('returnedAt' in data) || data.returnedAt == null || data.returnedAt is timestamp)
+        && (!('revokedAt' in data) || data.revokedAt == null || data.revokedAt is timestamp)
+        && (!('revokedByUid' in data) || data.revokedByUid == null || isValidId(data.revokedByUid))
+        && (!('revocationReason' in data) || data.revocationReason == null || isValidString(data.revocationReason, 0, 300))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidGateMovement(data) {
+      return data.keys().hasAll(['id', 'movementType', 'guardUid', 'guardName', 'scanResult', 'isLateReturn', 'createdAt'])
+        && data.keys().hasOnly(['id', 'passId', 'tokenId', 'studentId', 'studentUid', 'studentName', 'rollNumber', 'semesterNumber', 'divisionName', 'movementType', 'guardUid', 'guardName', 'scanResult', 'remarks', 'expectedReturnAt', 'actualTime', 'isLateReturn', 'createdAt'])
+        && isValidId(data.id)
+        && (!('passId' in data) || data.passId == null || isValidId(data.passId))
+        && (!('tokenId' in data) || data.tokenId == null || isValidId(data.tokenId))
+        && (!('studentId' in data) || data.studentId == null || isValidId(data.studentId))
+        && (!('studentUid' in data) || data.studentUid == null || isValidId(data.studentUid))
+        && (!('studentName' in data) || data.studentName == null || isValidString(data.studentName, 0, 120))
+        && (!('rollNumber' in data) || data.rollNumber == null || isValidString(data.rollNumber, 0, 32))
+        && (!('semesterNumber' in data) || data.semesterNumber == null || (data.semesterNumber is int && data.semesterNumber >= 1 && data.semesterNumber <= 6))
+        && (!('divisionName' in data) || data.divisionName == null || data.divisionName in ['A', 'B'])
+        && data.movementType in ['exit', 'return', 'invalid_attempt']
+        && isValidId(data.guardUid)
+        && isValidString(data.guardName, 2, 120)
+        && data.scanResult in ['valid_exit', 'valid_return', 'rejected_invalid', 'rejected_expired', 'rejected_revoked', 'rejected_duplicate', 'rejected_return_before_exit']
+        && (!('remarks' in data) || data.remarks == null || isValidString(data.remarks, 0, 300))
+        && (!('expectedReturnAt' in data) || data.expectedReturnAt == null || data.expectedReturnAt is timestamp)
+        && (!('actualTime' in data) || data.actualTime == null || data.actualTime is timestamp)
+        && data.isLateReturn is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAttendanceRecord(data) {
+      return data.keys().hasAll(['id', 'studentId', 'studentName', 'rollNumber', 'branchCode', 'semesterNumber', 'divisionName', 'academicYearId', 'date', 'status', 'markedByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'studentId', 'studentUid', 'studentName', 'rollNumber', 'branchCode', 'semesterNumber', 'divisionName', 'academicYearId', 'date', 'status', 'markedByUid', 'remarks', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.studentId)
+        && (!('studentUid' in data) || data.studentUid == null || isValidId(data.studentUid))
+        && isValidString(data.studentName, 2, 120)
+        && isValidId(data.rollNumber) && data.rollNumber.size() <= 32
+        && data.branchCode == 'CO'
+        && data.semesterNumber is int && data.semesterNumber >= 1 && data.semesterNumber <= 6
+        && data.divisionName in ['A', 'B']
+        && isValidId(data.academicYearId)
+        && data.date is string && data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+        && data.status in ['present', 'absent', 'excused_gate_pass']
+        && isValidId(data.markedByUid)
+        && (!('remarks' in data) || data.remarks == null || isValidString(data.remarks, 0, 240))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidNotification(data) {
+      return data.keys().hasAll(['id', 'recipientRole', 'eventType', 'title', 'body', 'read', 'createdAt'])
+        && data.keys().hasOnly(['id', 'recipientUid', 'recipientEmail', 'recipientRole', 'passId', 'eventType', 'title', 'body', 'read', 'createdAt'])
+        && isValidId(data.id)
+        && (!('recipientUid' in data) || data.recipientUid == null || isValidId(data.recipientUid))
+        && (!('recipientEmail' in data) || data.recipientEmail == null || isValidEmail(data.recipientEmail))
+        && isValidRole(data.recipientRole)
+        && (!('passId' in data) || data.passId == null || isValidId(data.passId))
+        && data.eventType in ['request_submitted', 'teacher_approved', 'teacher_rejected', 'hod_approved', 'hod_rejected', 'guardian_confirmed', 'guardian_rejected', 'qr_generated', 'pass_revoked', 'exit_confirmed', 'return_confirmed']
+        && isValidString(data.title, 2, 160)
+        && isValidString(data.body, 2, 500)
+        && data.read is bool
+        && data.createdAt is timestamp;
+    }
+
+    function isValidNotificationDelivery(data) {
+      return data.keys().hasAll(['id', 'notificationId', 'channel', 'status', 'createdAt'])
+        && data.keys().hasOnly(['id', 'notificationId', 'recipientUid', 'channel', 'status', 'providerMessage', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.notificationId)
+        && (!('recipientUid' in data) || data.recipientUid == null || isValidId(data.recipientUid))
+        && data.channel in ['in_app', 'fcm_web_push', 'sms', 'email']
+        && data.status in ['delivered', 'queued', 'failed', 'unconfigured']
+        && (!('providerMessage' in data) || data.providerMessage == null || isValidString(data.providerMessage, 0, 240))
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAuditLog(data) {
+      return data.keys().hasAll(['id', 'actorUid', 'actorRole', 'action', 'targetCollection', 'targetId', 'severity', 'createdAt'])
+        && data.keys().hasOnly(['id', 'actorUid', 'actorRole', 'actorEmail', 'action', 'targetCollection', 'targetId', 'details', 'severity', 'createdAt'])
+        && isValidId(data.id)
+        && isValidId(data.actorUid)
+        && isValidString(data.actorRole, 2, 32)
+        && (!('actorEmail' in data) || data.actorEmail == null || isValidEmail(data.actorEmail))
+        && isValidString(data.action, 2, 120)
+        && isValidString(data.targetCollection, 2, 64)
+        && isValidId(data.targetId)
+        && (!('details' in data) || data.details == null || isValidString(data.details, 0, 600))
+        && data.severity in ['info', 'warning', 'security']
+        && data.createdAt is timestamp;
+    }
+
+    function isValidSystemSetting(data) {
+      return data.keys().hasAll(['id', 'institutionName', 'departmentName', 'departmentCode', 'qrExpiryMinutes', 'maxDailyPassesPerStudent', 'allowSameDayReturnOnly', 'lateReturnGraceMinutes', 'appCheckEnforced', 'smsProviderConfigured', 'emailProviderConfigured', 'updatedByUid', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'institutionName', 'departmentName', 'departmentCode', 'qrExpiryMinutes', 'maxDailyPassesPerStudent', 'allowSameDayReturnOnly', 'lateReturnGraceMinutes', 'appCheckEnforced', 'smsProviderConfigured', 'emailProviderConfigured', 'updatedByUid', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidString(data.institutionName, 2, 160)
+        && isValidString(data.departmentName, 2, 100)
+        && data.departmentCode == 'CO'
+        && data.qrExpiryMinutes is int && data.qrExpiryMinutes >= 15 && data.qrExpiryMinutes <= 720
+        && data.maxDailyPassesPerStudent is int && data.maxDailyPassesPerStudent >= 1 && data.maxDailyPassesPerStudent <= 10
+        && data.allowSameDayReturnOnly is bool
+        && data.lateReturnGraceMinutes is int && data.lateReturnGraceMinutes >= 0 && data.lateReturnGraceMinutes <= 180
+        && data.appCheckEnforced is bool
+        && data.smsProviderConfigured is bool
+        && data.emailProviderConfigured is bool
+        && isValidId(data.updatedByUid)
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+
+    match /institutions/{institutionId} {
+      allow get: if isValidId(institutionId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && existing().active is bool;
+      allow create: if isValidId(institutionId) && isSuperAdmin() && isValidInstitution(incoming()) && incoming().id == institutionId && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(institutionId) && isSuperAdmin() && isValidInstitution(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /academicYears/{yearId} {
+      allow get: if isValidId(yearId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && existing().institutionId == 'ses_polytechnic_solapur';
+      allow create: if isValidId(yearId) && isSuperAdmin() && isValidAcademicYear(incoming()) && incoming().id == yearId && (exists(/databases/$(database)/documents/institutions/$(incoming().institutionId)) || existsAfter(/databases/$(database)/documents/institutions/$(incoming().institutionId))) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(yearId) && isSuperAdmin() && isValidAcademicYear(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /branches/{branchId} {
+      allow get: if isValidId(branchId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && existing().code == 'CO';
+      allow create: if isValidId(branchId) && isSuperAdmin() && isValidBranch(incoming()) && incoming().id == branchId && (exists(/databases/$(database)/documents/institutions/$(incoming().institutionId)) || existsAfter(/databases/$(database)/documents/institutions/$(incoming().institutionId))) && incoming().createdAt == request.time && incoming().updatedAt == request.time;
+      allow update: if isValidId(branchId) && isSuperAdmin() && isValidBranch(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /semesters/{semesterId} {
+      allow get: if isValidId(semesterId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && existing().number >= 1;
+      allow create: if isValidId(semesterId) && isSuperAdmin() && isValidSemester(incoming()) && incoming().id == semesterId && (exists(/databases/$(database)/documents/branches/$(incoming().branchId)) || existsAfter(/databases/$(database)/documents/branches/$(incoming().branchId))) && incoming().createdAt == request.time;
+      allow update: if isValidId(semesterId) && isSuperAdmin() && isValidSemester(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+
+    match /divisions/{divisionId} {
+      allow get: if isValidId(divisionId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && existing().name in ['A', 'B'];
+      allow create: if isValidId(divisionId) && isSuperAdmin() && isValidDivision(incoming()) && incoming().id == divisionId && (exists(/databases/$(database)/documents/semesters/$(incoming().semesterId)) || existsAfter(/databases/$(database)/documents/semesters/$(incoming().semesterId))) && incoming().createdAt == request.time;
+      allow update: if isValidId(divisionId) && isSuperAdmin() && isValidDivision(incoming()) && incoming().id == existing().id && incoming().createdAt == existing().createdAt;
+      allow delete: if false;
+    }
+
+    match /systemSettings/{settingId} {
+      allow get: if isValidId(settingId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && existing().departmentCode == 'CO';
+      allow create: if isValidId(settingId) && isSuperAdmin() && isValidSystemSetting(incoming()) && incoming().id == settingId && incoming().updatedByUid == request.auth.uid && incoming().updatedAt == request.time;
+      allow update: if isValidId(settingId) && isSuperAdmin() && isValidSystemSetting(incoming()) && incoming().id == existing().id && incoming().updatedByUid == request.auth.uid && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    match /users/{uid} {
+      allow get: if isValidId(uid) && isVerifiedUser() && (request.auth.uid == uid || isAcademicStaff());
+      allow list: if isVerifiedUser() && (isAcademicStaff() || existing().uid == request.auth.uid);
+      allow create: if isValidId(uid)
+        && isVerifiedUser()
+        && isValidUser(incoming())
+        && incoming().uid == uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          (isBootstrapAdmin() && uid == request.auth.uid && incoming().role == 'super_admin' && incoming().status == 'active')
+          || isSuperAdmin()
+          || (
+            uid == request.auth.uid
+            && incoming().email == request.auth.token.email
+            && incoming().status == 'active'
+            && ('invitationId' in incoming())
+            && exists(/databases/$(database)/documents/invitations/$(incoming().invitationId))
+            && get(/databases/$(database)/documents/invitations/$(incoming().invitationId)).data.email == request.auth.token.email
+            && get(/databases/$(database)/documents/invitations/$(incoming().invitationId)).data.role == incoming().role
+            && get(/databases/$(database)/documents/invitations/$(incoming().invitationId)).data.status == 'pending'
+            && getAfter(/databases/$(database)/documents/invitations/$(incoming().invitationId)).data.status == 'claimed'
+          )
+        );
+      allow update: if isValidId(uid)
+        && isVerifiedUser()
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (
+            request.auth.uid == uid
+            && incoming().role == existing().role
+            && incoming().status == existing().status
+            && incoming().email == existing().email
+            && incoming().diff(existing()).affectedKeys().hasOnly(['fullName', 'phone', 'fcmTokens', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /invitations/{inviteId} {
+      allow get: if isValidId(inviteId) && isVerifiedUser() && (isAcademicStaff() || existing().email == request.auth.token.email);
+      allow list: if isVerifiedUser() && (isAcademicStaff() || existing().email == request.auth.token.email);
+      allow create: if isValidId(inviteId)
+        && (isSuperAdmin() || isHod() || isClassTeacher())
+        && isValidInvitation(incoming())
+        && incoming().id == inviteId
+        && incoming().issuedByUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (isSuperAdmin() || incoming().role in ['student', 'guardian']);
+      allow update: if isValidId(inviteId)
+        && isVerifiedUser()
+        && isValidInvitation(incoming())
+        && incoming().id == existing().id
+        && incoming().email == existing().email
+        && incoming().role == existing().role
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isSuperAdmin()
+          || (
+            (isHod() || isClassTeacher())
+            && existing().issuedByUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && incoming().status == 'revoked'
+          )
+          || (
+            existing().status == 'pending'
+            && existing().email == request.auth.token.email
+            && incoming().status == 'claimed'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/users/$(request.auth.uid))
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /students/{studentId} {
+      allow get: if isValidId(studentId) && isVerifiedUser() && (
+        isAcademicStaff()
+        || existing().uid == request.auth.uid
+        || existing().email == request.auth.token.email
+      );
+      allow list: if isVerifiedUser() && (
+        isAcademicStaff()
+        || existing().uid == request.auth.uid
+        || existing().email == request.auth.token.email
+      );
+      allow create: if isValidId(studentId)
+        && isAcademicStaff()
+        && isValidStudent(incoming())
+        && incoming().id == studentId
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(studentId)
+        && isVerifiedUser()
+        && isValidStudent(incoming())
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAcademicStaff()
+          || (
+            existing().email == request.auth.token.email
+            && existing().activationStatus == 'invited'
+            && incoming().uid == request.auth.uid
+            && incoming().activationStatus == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'activationStatus', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /guardians/{guardianId} {
+      allow get: if isValidId(guardianId) && isVerifiedUser() && (
+        isAcademicStaff()
+        || existing().uid == request.auth.uid
+        || existing().email == request.auth.token.email
+      );
+      allow list: if isVerifiedUser() && (
+        isAcademicStaff()
+        || existing().uid == request.auth.uid
+        || existing().email == request.auth.token.email
+      );
+      allow create: if isValidId(guardianId)
+        && isAcademicStaff()
+        && isValidGuardian(incoming())
+        && incoming().id == guardianId
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(guardianId)
+        && isVerifiedUser()
+        && isValidGuardian(incoming())
+        && incoming().id == existing().id
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          isAcademicStaff()
+          || (
+            existing().email == request.auth.token.email
+            && existing().activationStatus == 'invited'
+            && incoming().uid == request.auth.uid
+            && incoming().activationStatus == 'active'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['uid', 'activationStatus', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /studentGuardians/{linkId} {
+      allow get: if isValidId(linkId) && isVerifiedUser() && (
+        isAcademicStaff()
+        || existing().studentUid == request.auth.uid
+        || existing().studentEmail == request.auth.token.email
+        || existing().guardianUid == request.auth.uid
+        || existing().guardianEmail == request.auth.token.email
+        || get(/databases/$(database)/documents/students/$(existing().studentId)).data.uid == request.auth.uid
+      );
+      allow list: if isVerifiedUser() && (
+        isAcademicStaff()
+        || existing().studentUid == request.auth.uid
+        || existing().studentEmail == request.auth.token.email
+        || existing().guardianUid == request.auth.uid
+        || existing().guardianEmail == request.auth.token.email
+      );
+      allow create: if isValidId(linkId)
+        && isAcademicStaff()
+        && isValidStudentGuardian(incoming())
+        && incoming().id == linkId
+        && incoming().createdByUid == request.auth.uid
+        && (exists(/databases/$(database)/documents/students/$(incoming().studentId)) || existsAfter(/databases/$(database)/documents/students/$(incoming().studentId)))
+        && (exists(/databases/$(database)/documents/guardians/$(incoming().guardianId)) || existsAfter(/databases/$(database)/documents/guardians/$(incoming().guardianId)))
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(linkId)
+        && isVerifiedUser()
+        && isValidStudentGuardian(incoming())
+        && incoming().id == existing().id
+        && incoming().studentId == existing().studentId
+        && incoming().guardianId == existing().guardianId
+        && incoming().createdByUid == existing().createdByUid
+        && incoming().createdAt == existing().createdAt
+        && (
+          isAcademicStaff()
+          || (
+            existing().guardianEmail == request.auth.token.email
+            && incoming().guardianUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['guardianUid'])
+          )
+          || (
+            (!('studentUid' in existing()) || existing().studentUid == null)
+            && (
+              get(/databases/$(database)/documents/students/$(existing().studentId)).data.uid == request.auth.uid
+              || getAfter(/databases/$(database)/documents/students/$(existing().studentId)).data.uid == request.auth.uid
+            )
+            && incoming().studentUid == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['studentUid'])
+          )
+        );
+      allow delete: if isSuperAdmin();
+    }
+
+    match /teacherAssignments/{assignmentId} {
+      allow get: if isValidId(assignmentId) && isVerifiedUser();
+      allow list: if isVerifiedUser() && existing().branchCode == 'CO';
+      allow create: if isValidId(assignmentId)
+        && (isSuperAdmin() || isHod())
+        && isValidTeacherAssignment(incoming())
+        && incoming().id == assignmentId
+        && incoming().assignedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(assignmentId)
+        && (isSuperAdmin() || isHod())
+        && isValidTeacherAssignment(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time;
+      allow delete: if isSuperAdmin();
+    }
+
+    match /gatePassRequests/{passId} {
+      allow get: if isValidId(passId) && isVerifiedUser() && (
+        isAcademicStaff()
+        || existing().studentUid == request.auth.uid
+        || existing().guardianUid == request.auth.uid
+        || existing().guardianEmail == request.auth.token.email
+        || (isSecurityGuard() && existing().status in ['approved_qr_ready', 'exited', 'completed'])
+      );
+      allow list: if isVerifiedUser() && (
+        isAcademicStaff()
+        || existing().studentUid == request.auth.uid
+        || existing().guardianUid == request.auth.uid
+        || existing().guardianEmail == request.auth.token.email
+        || (isSecurityGuard() && existing().status in ['approved_qr_ready', 'exited', 'completed'])
+      );
+      allow create: if isValidId(passId)
+        && isVerifiedUser()
+        && (isStudent() || isSuperAdmin())
+        && isValidGatePassRequest(incoming())
+        && incoming().id == passId
+        && (
+          isSuperAdmin()
+          || (
+            incoming().studentUid == request.auth.uid
+            && incoming().status == 'pending_teacher'
+            && incoming().currentStage == 'class_teacher'
+          )
+        )
+        && incoming().version == 1
+        && incoming().lastActionByUid == request.auth.uid
+        && (exists(/databases/$(database)/documents/students/$(incoming().studentId)) || existsAfter(/databases/$(database)/documents/students/$(incoming().studentId)))
+        && (exists(/databases/$(database)/documents/guardians/$(incoming().guardianId)) || existsAfter(/databases/$(database)/documents/guardians/$(incoming().guardianId)))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(passId)
+        && isVerifiedUser()
+        && isValidGatePassRequest(incoming())
+        && incoming().id == existing().id
+        && incoming().passNumber == existing().passNumber
+        && incoming().studentId == existing().studentId
+        && incoming().studentUid == existing().studentUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().lastActionByUid == request.auth.uid
+        && incoming().version == existing().version + 1
+        && !(existing().status in ['rejected', 'revoked', 'completed', 'expired'])
+        && (
+          isSuperAdmin()
+          || (
+            isClassTeacher()
+            && existing().status == 'pending_teacher'
+            && existing().currentStage == 'class_teacher'
+            && (
+              !('assignedTeacherUid' in existing())
+              || existing().assignedTeacherUid == null
+              || existing().assignedTeacherUid == request.auth.uid
+              || (
+                exists(/databases/$(database)/documents/teacherAssignments/$('ta_sem' + string(existing().semesterNumber) + '_' + existing().divisionName + '_' + existing().academicYearId))
+                && get(/databases/$(database)/documents/teacherAssignments/$('ta_sem' + string(existing().semesterNumber) + '_' + existing().divisionName + '_' + existing().academicYearId)).data.active == true
+                && get(/databases/$(database)/documents/teacherAssignments/$('ta_sem' + string(existing().semesterNumber) + '_' + existing().divisionName + '_' + existing().academicYearId)).data.teacherUid == request.auth.uid
+              )
+            )
+            && (
+              (incoming().status == 'pending_hod' && incoming().currentStage == 'hod' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'assignedTeacherUid', 'version', 'lastActionByUid', 'updatedAt']))
+              || (incoming().status == 'rejected' && incoming().currentStage == 'closed' && incoming().rejectedByRole == 'class_teacher' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'assignedTeacherUid', 'rejectedByRole', 'rejectionReason', 'version', 'lastActionByUid', 'updatedAt']))
+            )
+          )
+          || (
+            isHod()
+            && existing().status == 'pending_hod'
+            && existing().currentStage == 'hod'
+            && (
+              (incoming().status == 'pending_guardian' && incoming().currentStage == 'guardian' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'hodUid', 'version', 'lastActionByUid', 'updatedAt']))
+              || (incoming().status == 'rejected' && incoming().currentStage == 'closed' && incoming().rejectedByRole == 'hod' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'hodUid', 'rejectedByRole', 'rejectionReason', 'version', 'lastActionByUid', 'updatedAt']))
+            )
+          )
+          || (
+            isGuardian()
+            && existing().status == 'pending_guardian'
+            && existing().currentStage == 'guardian'
+            && (existing().guardianUid == request.auth.uid || existing().guardianEmail == request.auth.token.email)
+            && (
+              (incoming().status == 'approved_qr_ready' && incoming().currentStage == 'qr_active' && incoming().qrTokenId is string && existsAfter(/databases/$(database)/documents/gatePassTokens/$(incoming().qrTokenId)) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'guardianUid', 'qrTokenId', 'version', 'lastActionByUid', 'updatedAt']))
+              || (incoming().status == 'rejected' && incoming().currentStage == 'closed' && incoming().rejectedByRole == 'guardian' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'guardianUid', 'rejectedByRole', 'rejectionReason', 'version', 'lastActionByUid', 'updatedAt']))
+            )
+          )
+          || (
+            isSecurityGuard()
+            && existing().status == 'approved_qr_ready'
+            && existing().currentStage == 'qr_active'
+            && incoming().status == 'exited'
+            && incoming().currentStage == 'exited'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'version', 'lastActionByUid', 'updatedAt'])
+          )
+          || (
+            isSecurityGuard()
+            && existing().status == 'exited'
+            && existing().currentStage == 'exited'
+            && incoming().status == 'completed'
+            && incoming().currentStage == 'closed'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'version', 'lastActionByUid', 'updatedAt'])
+          )
+          || (
+            (isHod() || isClassTeacher())
+            && existing().status == 'approved_qr_ready'
+            && incoming().status == 'revoked'
+            && incoming().currentStage == 'closed'
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'rejectionReason', 'version', 'lastActionByUid', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /gatePassApprovals/{approvalId} {
+      allow get: if isValidId(approvalId) && isVerifiedUser() && (
+        isAcademicStaff()
+        || existing().studentUid == request.auth.uid
+        || existing().actorUid == request.auth.uid
+      );
+      allow list: if isVerifiedUser() && (
+        isAcademicStaff()
+        || existing().studentUid == request.auth.uid
+        || existing().actorUid == request.auth.uid
+      );
+      allow create: if isValidId(approvalId)
+        && isVerifiedUser()
+        && isValidGatePassApproval(incoming())
+        && incoming().id == approvalId
+        && incoming().actorUid == request.auth.uid
+        && incoming().decidedAt == request.time
+        && exists(/databases/$(database)/documents/gatePassRequests/$(incoming().passId))
+        && (
+          isSuperAdmin()
+          || (isClassTeacher() && incoming().actorRole == 'class_teacher' && incoming().stage == 'class_teacher')
+          || (isHod() && incoming().actorRole == 'hod' && incoming().stage == 'hod')
+          || (isGuardian() && incoming().actorRole == 'guardian' && incoming().stage == 'guardian')
+        );
+      allow update, delete: if false;
+    }
+
+    match /gatePassTokens/{tokenId} {
+      allow get: if isValidId(tokenId) && isVerifiedUser() && (
+        isAcademicStaff()
+        || isSecurityGuard()
+        || existing().studentUid == request.auth.uid
+      );
+      allow list: if isVerifiedUser() && (
+        isAcademicStaff()
+        || isSecurityGuard()
+        || existing().studentUid == request.auth.uid
+      );
+      allow create: if isValidId(tokenId)
+        && isVerifiedUser()
+        && isValidGatePassToken(incoming())
+        && incoming().id == tokenId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (exists(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)) || existsAfter(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)))
+        && (
+          isSuperAdmin()
+          || (
+            isGuardian()
+            && incoming().status == 'active'
+            && incoming().exitUsed == false
+            && incoming().returnUsed == false
+            && exists(/databases/$(database)/documents/gatePassRequests/$(incoming().passId))
+            && get(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.status == 'pending_guardian'
+            && (
+              get(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.guardianUid == request.auth.uid
+              || get(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.guardianEmail == request.auth.token.email
+            )
+            && incoming().studentId == get(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.studentId
+            && incoming().studentUid == get(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.studentUid
+            && getAfter(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.qrTokenId == tokenId
+            && getAfter(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.status == 'approved_qr_ready'
+          )
+        );
+      allow update: if isValidId(tokenId)
+        && isVerifiedUser()
+        && isValidGatePassToken(incoming())
+        && incoming().id == existing().id
+        && incoming().passId == existing().passId
+        && incoming().studentId == existing().studentId
+        && incoming().studentUid == existing().studentUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && !(existing().status in ['used', 'revoked', 'expired'])
+        && (
+          isSuperAdmin()
+          || (
+            isStudent()
+            && existing().studentUid == request.auth.uid
+            && existing().status == 'active'
+            && existing().exitUsed == false
+            && incoming().status == 'active'
+            && incoming().exitUsed == false
+            && incoming().returnUsed == false
+            && incoming().diff(existing()).affectedKeys().hasOnly(['tokenHash', 'updatedAt'])
+          )
+          || (
+            isSecurityGuard()
+            && existing().status == 'active'
+            && existing().exitUsed == false
+            && existing().returnUsed == false
+            && incoming().tokenHash == existing().tokenHash
+            && incoming().status == 'exited'
+            && incoming().exitUsed == true
+            && incoming().returnUsed == false
+            && incoming().exitedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'exitUsed', 'exitedAt', 'updatedAt'])
+          )
+          || (
+            isSecurityGuard()
+            && existing().status == 'exited'
+            && existing().exitUsed == true
+            && existing().returnUsed == false
+            && incoming().tokenHash == existing().tokenHash
+            && incoming().status == 'used'
+            && incoming().exitUsed == true
+            && incoming().returnUsed == true
+            && incoming().returnedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'returnUsed', 'returnedAt', 'updatedAt'])
+          )
+          || (
+            (isHod() || isClassTeacher())
+            && incoming().status == 'revoked'
+            && incoming().revokedByUid == request.auth.uid
+            && incoming().revokedAt == request.time
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'revokedAt', 'revokedByUid', 'revocationReason', 'updatedAt'])
+          )
+        );
+      allow delete: if false;
+    }
+
+    match /gateMovements/{movementId} {
+      allow get: if isValidId(movementId) && isVerifiedUser() && (
+        isAcademicStaff()
+        || isSecurityGuard()
+        || existing().studentUid == request.auth.uid
+      );
+      allow list: if isVerifiedUser() && (
+        isAcademicStaff()
+        || isSecurityGuard()
+        || existing().studentUid == request.auth.uid
+      );
+      allow create: if isValidId(movementId)
+        && isVerifiedUser()
+        && (isSecurityGuard() || isSuperAdmin())
+        && isValidGateMovement(incoming())
+        && incoming().id == movementId
+        && (isSuperAdmin() || incoming().guardUid == request.auth.uid)
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /attendanceRecords/{recordId} {
+      allow get: if isValidId(recordId) && isVerifiedUser() && (
+        isAcademicStaff()
+        || existing().studentUid == request.auth.uid
+      );
+      allow list: if isVerifiedUser() && (
+        isAcademicStaff()
+        || existing().studentUid == request.auth.uid
+      );
+      allow create: if isValidId(recordId)
+        && isAcademicStaff()
+        && isValidAttendanceRecord(incoming())
+        && incoming().id == recordId
+        && incoming().markedByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(recordId)
+        && isAcademicStaff()
+        && isValidAttendanceRecord(incoming())
+        && incoming().id == existing().id
+        && incoming().studentId == existing().studentId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'remarks', 'markedByUid', 'updatedAt']);
+      allow delete: if false;
+    }
+
+    match /notifications/{notificationId} {
+      allow get: if isValidId(notificationId) && isVerifiedUser() && (
+        isSuperAdmin()
+        || existing().recipientUid == request.auth.uid
+        || existing().recipientEmail == request.auth.token.email
+        || (userExists() && existing().recipientRole == userDoc().role)
+      );
+      allow list: if isVerifiedUser() && (
+        isSuperAdmin()
+        || existing().recipientUid == request.auth.uid
+        || existing().recipientEmail == request.auth.token.email
+      );
+      allow create: if isValidId(notificationId)
+        && isVerifiedUser()
+        && isValidNotification(incoming())
+        && incoming().id == notificationId
+        && incoming().read == false
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(notificationId)
+        && isVerifiedUser()
+        && isValidNotification(incoming())
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && (existing().recipientUid == request.auth.uid || existing().recipientEmail == request.auth.token.email || isSuperAdmin())
+        && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
+      allow delete: if false;
+    }
+
+    match /notificationDeliveries/{deliveryId} {
+      allow get: if isValidId(deliveryId) && isVerifiedUser() && (isSuperAdmin() || isHod() || existing().recipientUid == request.auth.uid);
+      allow list: if isVerifiedUser() && (isSuperAdmin() || isHod() || existing().recipientUid == request.auth.uid);
+      allow create: if isValidId(deliveryId)
+        && isVerifiedUser()
+        && isValidNotificationDelivery(incoming())
+        && incoming().id == deliveryId
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isValidId(logId) && (isSuperAdmin() || isHod());
+      allow list: if isVerifiedUser() && (isSuperAdmin() || isHod() || existing().actorUid == request.auth.uid);
+      allow create: if isValidId(logId)
+        && isVerifiedUser()
+        && isValidAuditLog(incoming())
+        && incoming().id == logId
+        && incoming().actorUid == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update, delete: if false;
+    }
+  }
+}
