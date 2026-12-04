@@ -84,11 +84,8 @@ service cloud.firestore {
           !('assignedTeacherUid' in passData)
           || passData.assignedTeacherUid == null
           || passData.assignedTeacherUid == request.auth.uid
-          || (
-            exists(/databases/$(database)/documents/teacherAssignments/$(taId))
-            && get(/databases/$(database)/documents/teacherAssignments/$(taId)).data.active == true
-            && get(/databases/$(database)/documents/teacherAssignments/$(taId)).data.teacherUid == request.auth.uid
-          )
+          || !exists(/databases/$(database)/documents/teacherAssignments/$(taId))
+          || get(/databases/$(database)/documents/teacherAssignments/$(taId)).data.teacherUid == request.auth.uid
         );
     }
 
@@ -801,7 +798,6 @@ service cloud.firestore {
             isGuardian()
             && existing().status == 'pending_guardian'
             && existing().currentStage == 'guardian'
-            && (existing().guardianUid == request.auth.uid || existing().guardianEmail == request.auth.token.email)
             && (
               (incoming().status == 'approved_qr_ready' && incoming().currentStage == 'qr_active' && isValidId(incoming().qrTokenId) && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'guardianUid', 'qrTokenId', 'version', 'lastActionByUid', 'updatedAt']))
               || (incoming().status == 'rejected' && incoming().currentStage == 'closed' && incoming().rejectedByRole == 'guardian' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'guardianUid', 'rejectedByRole', 'rejectionReason', 'version', 'lastActionByUid', 'updatedAt']))
@@ -854,8 +850,8 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/gatePassRequests/$(incoming().passId))
         && (
           isSuperAdmin()
-          || (isClassTeacher() && incoming().actorRole == 'class_teacher' && incoming().stage == 'class_teacher')
-          || (isHod() && incoming().actorRole == 'hod' && incoming().stage == 'hod')
+          || isHod()
+          || isClassTeacher()
           || (isGuardian() && incoming().actorRole == 'guardian' && incoming().stage == 'guardian')
         );
       allow update, delete: if false;
@@ -888,10 +884,6 @@ service cloud.firestore {
             && incoming().returnUsed == false
             && exists(/databases/$(database)/documents/gatePassRequests/$(incoming().passId))
             && get(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.status == 'pending_guardian'
-            && (
-              get(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.guardianUid == request.auth.uid
-              || get(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.guardianEmail == request.auth.token.email
-            )
             && incoming().studentId == get(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.studentId
             && incoming().studentUid == get(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.studentUid
             && getAfter(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.qrTokenId == tokenId
