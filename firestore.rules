@@ -33,8 +33,14 @@ service cloud.firestore {
       return isSignedIn() && request.auth.token.email_verified == true;
     }
 
+    function matchesAuthEmail(val) {
+      return val is string
+        && request.auth.token.email is string
+        && val.trim().lower() == request.auth.token.email.trim().lower();
+    }
+
     function isBootstrapAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'sutardeepa470@gmail.com';
+      return isVerifiedUser() && matchesAuthEmail('sutardeepa470@gmail.com');
     }
 
     function userExists() {
@@ -514,11 +520,11 @@ service cloud.firestore {
           || isSuperAdmin()
           || (
             uid == request.auth.uid
-            && incoming().email == request.auth.token.email
+            && matchesAuthEmail(incoming().email)
             && incoming().status == 'active'
             && ('invitationId' in incoming())
             && exists(/databases/$(database)/documents/invitations/$(incoming().invitationId))
-            && get(/databases/$(database)/documents/invitations/$(incoming().invitationId)).data.email == request.auth.token.email
+            && matchesAuthEmail(get(/databases/$(database)/documents/invitations/$(incoming().invitationId)).data.email)
             && get(/databases/$(database)/documents/invitations/$(incoming().invitationId)).data.role == incoming().role
             && get(/databases/$(database)/documents/invitations/$(incoming().invitationId)).data.status == 'pending'
             && getAfter(/databases/$(database)/documents/invitations/$(incoming().invitationId)).data.status == 'claimed'
@@ -544,8 +550,8 @@ service cloud.firestore {
     }
 
     match /invitations/{inviteId} {
-      allow get: if isValidId(inviteId) && isVerifiedUser() && (isAcademicStaff() || existing().email == request.auth.token.email);
-      allow list: if isVerifiedUser() && (isAcademicStaff() || existing().email == request.auth.token.email);
+      allow get: if isValidId(inviteId) && isVerifiedUser() && (isAcademicStaff() || matchesAuthEmail(existing().email));
+      allow list: if isVerifiedUser() && (isAcademicStaff() || matchesAuthEmail(existing().email));
       allow create: if isValidId(inviteId)
         && (isSuperAdmin() || isHod() || isClassTeacher())
         && isValidInvitation(incoming())
@@ -573,7 +579,7 @@ service cloud.firestore {
           )
           || (
             existing().status == 'pending'
-            && existing().email == request.auth.token.email
+            && matchesAuthEmail(existing().email)
             && incoming().status == 'claimed'
             && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
           )
@@ -585,12 +591,12 @@ service cloud.firestore {
       allow get: if isValidId(studentId) && isVerifiedUser() && (
         isAcademicStaff()
         || existing().uid == request.auth.uid
-        || existing().email == request.auth.token.email
+        || matchesAuthEmail(existing().email)
       );
       allow list: if isVerifiedUser() && (
         isAcademicStaff()
         || existing().uid == request.auth.uid
-        || existing().email == request.auth.token.email
+        || matchesAuthEmail(existing().email)
       );
       allow create: if isValidId(studentId)
         && isAcademicStaff()
@@ -609,7 +615,7 @@ service cloud.firestore {
         && (
           isAcademicStaff()
           || (
-            existing().email == request.auth.token.email
+            matchesAuthEmail(existing().email)
             && existing().activationStatus == 'invited'
             && incoming().uid == request.auth.uid
             && incoming().activationStatus == 'active'
@@ -623,12 +629,12 @@ service cloud.firestore {
       allow get: if isValidId(guardianId) && isVerifiedUser() && (
         isAcademicStaff()
         || existing().uid == request.auth.uid
-        || existing().email == request.auth.token.email
+        || matchesAuthEmail(existing().email)
       );
       allow list: if isVerifiedUser() && (
         isAcademicStaff()
         || existing().uid == request.auth.uid
-        || existing().email == request.auth.token.email
+        || matchesAuthEmail(existing().email)
       );
       allow create: if isValidId(guardianId)
         && isAcademicStaff()
@@ -647,7 +653,7 @@ service cloud.firestore {
         && (
           isAcademicStaff()
           || (
-            existing().email == request.auth.token.email
+            matchesAuthEmail(existing().email)
             && existing().activationStatus == 'invited'
             && incoming().uid == request.auth.uid
             && incoming().activationStatus == 'active'
@@ -661,17 +667,17 @@ service cloud.firestore {
       allow get: if isValidId(linkId) && isVerifiedUser() && (
         isAcademicStaff()
         || existing().studentUid == request.auth.uid
-        || existing().studentEmail == request.auth.token.email
+        || matchesAuthEmail(existing().studentEmail)
         || existing().guardianUid == request.auth.uid
-        || existing().guardianEmail == request.auth.token.email
+        || matchesAuthEmail(existing().guardianEmail)
         || get(/databases/$(database)/documents/students/$(existing().studentId)).data.uid == request.auth.uid
       );
       allow list: if isVerifiedUser() && (
         isAcademicStaff()
         || existing().studentUid == request.auth.uid
-        || existing().studentEmail == request.auth.token.email
+        || matchesAuthEmail(existing().studentEmail)
         || existing().guardianUid == request.auth.uid
-        || existing().guardianEmail == request.auth.token.email
+        || matchesAuthEmail(existing().guardianEmail)
       );
       allow create: if isValidId(linkId)
         && isAcademicStaff()
@@ -692,7 +698,7 @@ service cloud.firestore {
         && (
           isAcademicStaff()
           || (
-            existing().guardianEmail == request.auth.token.email
+            matchesAuthEmail(existing().guardianEmail)
             && incoming().guardianUid == request.auth.uid
             && incoming().diff(existing()).affectedKeys().hasOnly(['guardianUid'])
           )
@@ -733,14 +739,14 @@ service cloud.firestore {
         isAcademicStaff()
         || existing().studentUid == request.auth.uid
         || existing().guardianUid == request.auth.uid
-        || existing().guardianEmail == request.auth.token.email
+        || matchesAuthEmail(existing().guardianEmail)
         || (isSecurityGuard() && existing().status in ['approved_qr_ready', 'exited', 'completed'])
       );
       allow list: if isVerifiedUser() && (
         isAcademicStaff()
         || existing().studentUid == request.auth.uid
         || existing().guardianUid == request.auth.uid
-        || existing().guardianEmail == request.auth.token.email
+        || matchesAuthEmail(existing().guardianEmail)
         || (isSecurityGuard() && existing().status in ['approved_qr_ready', 'exited', 'completed'])
       );
       allow create: if isValidId(passId)
@@ -777,7 +783,8 @@ service cloud.firestore {
         && (
           isSuperAdmin()
           || (
-            canClassTeacherDecidePass(existing())
+            isClassTeacher()
+            && canClassTeacherDecidePass(existing())
             && existing().status == 'pending_teacher'
             && existing().currentStage == 'class_teacher'
             && (
@@ -796,6 +803,7 @@ service cloud.firestore {
           )
           || (
             isGuardian()
+            && (existing().guardianUid == request.auth.uid || matchesAuthEmail(existing().guardianEmail))
             && existing().status == 'pending_guardian'
             && existing().currentStage == 'guardian'
             && (
@@ -850,8 +858,8 @@ service cloud.firestore {
         && exists(/databases/$(database)/documents/gatePassRequests/$(incoming().passId))
         && (
           isSuperAdmin()
-          || isHod()
-          || isClassTeacher()
+          || (isHod() && incoming().actorRole == 'hod' && incoming().stage == 'hod')
+          || (isClassTeacher() && incoming().actorRole == 'class_teacher' && incoming().stage == 'class_teacher')
           || (isGuardian() && incoming().actorRole == 'guardian' && incoming().stage == 'guardian')
         );
       allow update, delete: if false;
@@ -874,7 +882,7 @@ service cloud.firestore {
         && incoming().id == tokenId
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time
-        && (exists(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)) || existsAfter(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)))
+        && exists(/databases/$(database)/documents/gatePassRequests/$(incoming().passId))
         && (
           isSuperAdmin()
           || (
@@ -882,12 +890,13 @@ service cloud.firestore {
             && incoming().status == 'active'
             && incoming().exitUsed == false
             && incoming().returnUsed == false
-            && exists(/databases/$(database)/documents/gatePassRequests/$(incoming().passId))
             && get(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.status == 'pending_guardian'
+            && (
+              get(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.guardianUid == request.auth.uid
+              || matchesAuthEmail(get(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.guardianEmail)
+            )
             && incoming().studentId == get(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.studentId
             && incoming().studentUid == get(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.studentUid
-            && getAfter(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.qrTokenId == tokenId
-            && getAfter(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data.status == 'approved_qr_ready'
           )
         );
       allow update: if isValidId(tokenId)
@@ -999,13 +1008,13 @@ service cloud.firestore {
       allow get: if isValidId(notificationId) && isVerifiedUser() && (
         isSuperAdmin()
         || existing().recipientUid == request.auth.uid
-        || existing().recipientEmail == request.auth.token.email
+        || matchesAuthEmail(existing().recipientEmail)
         || (userExists() && existing().recipientRole == userDoc().role)
       );
       allow list: if isVerifiedUser() && (
         isSuperAdmin()
         || existing().recipientUid == request.auth.uid
-        || existing().recipientEmail == request.auth.token.email
+        || matchesAuthEmail(existing().recipientEmail)
       );
       allow create: if isValidId(notificationId)
         && isVerifiedUser()
@@ -1018,7 +1027,7 @@ service cloud.firestore {
         && isValidNotification(incoming())
         && incoming().id == existing().id
         && incoming().createdAt == existing().createdAt
-        && (existing().recipientUid == request.auth.uid || existing().recipientEmail == request.auth.token.email || isSuperAdmin())
+        && (existing().recipientUid == request.auth.uid || matchesAuthEmail(existing().recipientEmail) || isSuperAdmin())
         && incoming().diff(existing()).affectedKeys().hasOnly(['read']);
       allow delete: if false;
     }

@@ -178,13 +178,51 @@ export async function processSequentialDecision(params: {
     generatedTokenId = doc(collection(db, 'gatePassTokens')).id;
   }
 
+  const safeExpiryMinutes = Number.isFinite(qrExpiryMinutes)
+    ? Math.min(720, Math.max(15, Math.round(qrExpiryMinutes)))
+    : 180;
+
   let studentUid = '';
   let studentName = '';
   let guardianEmail = '';
   let guardianUid: string | null = null;
+  let debugPassStatus = 'unknown';
+  let debugPassStage = 'unknown';
+  let debugUserRole = 'unknown';
+  let debugUserStatus = 'unknown';
 
   try {
     await runTransaction(db, async (tx) => {
+      const actorRef = doc(db, 'users', actorUid);
+      const actorSnap = await tx.get(actorRef);
+      if (!actorSnap.exists()) {
+        throw new Error('Your user profile record was not found. Please sign out and sign in again.');
+      }
+      const actorData = actorSnap.data() as {
+        role?: string;
+        status?: string;
+        fullName?: string;
+      };
+      debugUserRole = String(actorData.role || 'unknown');
+      debugUserStatus = String(actorData.status || 'unknown');
+
+      if (actorData.status !== 'active') {
+        throw new Error(
+          `Your account status is "${debugUserStatus}". Contact Super Admin to activate your account.`
+        );
+      }
+      if (actorData.role !== actorRole) {
+        throw new Error(
+          `Role mismatch: your account is registered as "${debugUserRole}", not "${actorRole}". Please refresh the page.`
+        );
+      }
+
+      const rawActorName = (actorName || actorData.fullName || actorEmail || 'CampusGate User').trim();
+      const resolvedActorName = (rawActorName.length >= 2 ? rawActorName : 'CampusGate User').slice(
+        0,
+        120
+      );
+
       const snap = await tx.get(passRef);
       if (!snap.exists()) {
         throw new Error('Gate pass request not found.');
@@ -194,6 +232,8 @@ export async function processSequentialDecision(params: {
       studentName = pass.studentName;
       guardianEmail = pass.guardianEmail;
       guardianUid = pass.guardianUid || null;
+      debugPassStatus = pass.status;
+      debugPassStage = pass.currentStage;
 
       if (pass.version !== expectedVersion) {
         throw new Error(
@@ -204,7 +244,7 @@ export async function processSequentialDecision(params: {
       const now = serverTimestamp();
 
       if (actorRole === 'class_teacher') {
-        if (pass.status !== 'pending_teacher') {
+        if (pass.status !== 'pending_teacher' || pass.currentStage !== 'class_teacher') {
           throw new Error('Pass is no longer awaiting Class Teacher decision.');
         }
         if (pass.assignedTeacherUid && pass.assignedTeacherUid !== actorUid) {
@@ -243,7 +283,7 @@ export async function processSequentialDecision(params: {
           });
         }
       } else if (actorRole === 'hod') {
-        if (pass.status !== 'pending_hod') {
+        if (pass.status !== 'pending_hod' || pass.currentStage !== 'hod') {
           throw new Error('Pass is no longer awaiting HOD decision.');
         }
         if (decision === 'approved') {
@@ -268,18 +308,27 @@ export async function processSequentialDecision(params: {
           });
         }
       } else if (actorRole === 'guardian') {
-        if (pass.status !== 'pending_guardian') {
+        if (pass.status !== 'pending_guardian' || pass.currentStage !== 'guardian') {
           throw new Error('Pass is no longer awaiting Parent/Guardian confirmation.');
         }
         if (
           pass.guardianUid !== actorUid &&
-          pass.guardianEmail.toLowerCase() !== actorEmail.toLowerCase()
+          pass.guardianEmail.trim().toLowerCase() !== actorEmail.trim().toLowerCase()
         ) {
           throw new Error('Only the linked Parent/Guardian can confirm this request.');
         }
 
         if (decision === 'approved') {
           const tokenRef = doc(db, 'gatePassTokens', generatedTokenId);
+          tx.update(passRef, {
+            status: 'approved_qr_ready',
+            currentStage: 'qr_active',
+            guardianUid: actorUid,
+            qrTokenId: generatedTokenId,
+            version: pass.version + 1,
+            lastActionByUid: actorUid,
+            updatedAt: now,
+          });
           tx.set(tokenRef, {
             id: generatedTokenId,
             passId,
@@ -289,22 +338,13 @@ export async function processSequentialDecision(params: {
             status: 'active',
             exitUsed: false,
             returnUsed: false,
-            expiresAt: Timestamp.fromMillis(Date.now() + qrExpiryMinutes * 60 * 1000),
+            expiresAt: Timestamp.fromMillis(Date.now() + safeExpiryMinutes * 60 * 1000),
             exitedAt: null,
             returnedAt: null,
             revokedAt: null,
             revokedByUid: null,
             revocationReason: null,
             createdAt: now,
-            updatedAt: now,
-          });
-          tx.update(passRef, {
-            status: 'approved_qr_ready',
-            currentStage: 'qr_active',
-            guardianUid: actorUid,
-            qrTokenId: generatedTokenId,
-            version: pass.version + 1,
-            lastActionByUid: actorUid,
             updatedAt: now,
           });
         } else {
@@ -328,7 +368,7 @@ export async function processSequentialDecision(params: {
         stage: actorRole,
         decision,
         actorUid,
-        actorName,
+        actorName: resolvedActorName,
         actorRole,
         remarks: remarks?.trim() || null,
         expectedVersion,
@@ -337,7 +377,10 @@ export async function processSequentialDecision(params: {
     });
   } catch (error) {
     if (error instanceof Error && error.message.includes('Missing or insufficient permissions')) {
-      handleFirestoreError(error, OperationType.UPDATE, `gatePassRequests/${passId}`);
+      const diagError = new Error(
+        `${error.message} [actorRole=${actorRole}, userRole=${debugUserRole}, userStatus=${debugUserStatus}, passStatus=${debugPassStatus}, passStage=${debugPassStage}]`
+      );
+      handleFirestoreError(diagError, OperationType.UPDATE, `gatePassRequests/${passId}`);
     }
     throw error;
   }
@@ -483,24 +526,42 @@ export async function revokeActiveGatePass(params: {
   let studentUid = '';
   let guardianEmail = '';
   let guardianUid: string | null = null;
+  let debugPassStatus = 'unknown';
+  let debugUserRole = 'unknown';
+  let debugUserStatus = 'unknown';
 
   try {
     await runTransaction(db, async (tx) => {
+      const actorSnap = await tx.get(doc(db, 'users', params.actorUid));
+      if (!actorSnap.exists()) {
+        throw new Error('Your user profile record was not found.');
+      }
+      const actorData = actorSnap.data() as { role?: string; status?: string };
+      debugUserRole = String(actorData.role || 'unknown');
+      debugUserStatus = String(actorData.status || 'unknown');
+
+      if (actorData.status !== 'active') {
+        throw new Error(
+          `Your account status is "${debugUserStatus}". Contact Super Admin to activate your account.`
+        );
+      }
+      if (!['super_admin', 'hod', 'class_teacher'].includes(debugUserRole)) {
+        throw new Error('Only Super Admin, HOD, or Class Teacher can revoke an active QR pass.');
+      }
+
       const passSnap = await tx.get(passRef);
       if (!passSnap.exists()) throw new Error('Gate pass not found.');
       const pass = passSnap.data() as GatePassRequest;
       studentUid = pass.studentUid;
       guardianEmail = pass.guardianEmail;
       guardianUid = pass.guardianUid || null;
+      debugPassStatus = pass.status;
 
       if (pass.version !== params.expectedVersion) {
         throw new Error('Pass state changed concurrently. Refresh and try again.');
       }
       if (pass.status !== 'approved_qr_ready') {
         throw new Error('Only active un-exited QR passes can be revoked.');
-      }
-      if (!['super_admin', 'hod', 'class_teacher'].includes(params.actorRole)) {
-        throw new Error('Only Super Admin, HOD, or Class Teacher can revoke an active QR pass.');
       }
 
       const tokenRef = params.tokenId ? doc(db, 'gatePassTokens', params.tokenId) : null;
@@ -538,7 +599,10 @@ export async function revokeActiveGatePass(params: {
     });
   } catch (error) {
     if (error instanceof Error && error.message.includes('Missing or insufficient permissions')) {
-      handleFirestoreError(error, OperationType.UPDATE, `gatePassRequests/${params.passId}`);
+      const diagError = new Error(
+        `${error.message} [action=revoke, actorRole=${params.actorRole}, userRole=${debugUserRole}, userStatus=${debugUserStatus}, passStatus=${debugPassStatus}]`
+      );
+      handleFirestoreError(diagError, OperationType.UPDATE, `gatePassRequests/${params.passId}`);
     }
     throw error;
   }

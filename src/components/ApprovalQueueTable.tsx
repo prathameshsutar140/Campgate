@@ -9,6 +9,21 @@ import { PassTimelineModal } from './PassTimelineModal';
 import { QrPassModal } from './QrPassModal';
 import { formatTimestamp, StatusLabel } from './StatusText';
 
+function formatActionError(err: unknown, fallback: string): string {
+  if (!(err instanceof Error)) return fallback;
+  try {
+    const parsed = JSON.parse(err.message) as { error?: string; operationType?: string; path?: string };
+    if (parsed && typeof parsed.error === 'string') {
+      return parsed.path
+        ? `${parsed.error} (${parsed.operationType || 'write'} ${parsed.path})`
+        : parsed.error;
+    }
+  } catch {
+    // Plain error message
+  }
+  return err.message || fallback;
+}
+
 interface ApprovalQueueTableProps {
   title: string;
   passes: GatePassRequest[];
@@ -67,7 +82,7 @@ export const ApprovalQueueTable: React.FC<ApprovalQueueTableProps> = ({
     } catch (err) {
       setMessage({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Approval transaction failed.',
+        text: formatActionError(err, 'Approval transaction failed.'),
       });
     } finally {
       setBusyId(null);
@@ -99,7 +114,7 @@ export const ApprovalQueueTable: React.FC<ApprovalQueueTableProps> = ({
     } catch (err) {
       setMessage({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Rejection failed.',
+        text: formatActionError(err, 'Rejection failed.'),
       });
     } finally {
       setBusyId(null);
@@ -130,7 +145,7 @@ export const ApprovalQueueTable: React.FC<ApprovalQueueTableProps> = ({
     } catch (err) {
       setMessage({
         type: 'err',
-        text: err instanceof Error ? err.message : 'Revocation failed.',
+        text: formatActionError(err, 'Revocation failed.'),
       });
     } finally {
       setBusyId(null);
