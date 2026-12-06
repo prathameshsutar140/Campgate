@@ -316,81 +316,40 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
-    function guardianDocMatchesAuth(guardianId) {
-      return isValidId(guardianId)
-        && exists(/databases/$(database)/documents/guardians/$(guardianId))
-        && ('uid' in get(/databases/$(database)/documents/guardians/$(guardianId)).data)
-        && get(/databases/$(database)/documents/guardians/$(guardianId)).data.uid == request.auth.uid;
-    }
-
     function isGuardianForPass(u, passData) {
-      return ('guardianUid' in passData && passData.guardianUid == request.auth.uid)
+      return (
+        ('guardianUid' in passData && passData.guardianUid != null && passData.guardianUid != '' && passData.guardianUid == request.auth.uid)
         || (
           'guardianEmail' in passData
+          && passData.guardianEmail is string
           && (
             matchesAuthEmail(passData.guardianEmail)
             || ('email' in u && u.email is string && passData.guardianEmail.trim().lower() == u.email.trim().lower())
           )
         )
-        || ('guardianId' in passData && guardianDocMatchesAuth(passData.guardianId));
-    }
-
-    function canRoleUpdateGatePass(u) {
-      return u.status == 'active' && (
-        u.role == 'super_admin'
         || (
-          u.role == 'class_teacher'
-          && canClassTeacherDecidePass(existing())
-          && existing().status == 'pending_teacher'
-          && existing().currentStage == 'class_teacher'
-          && (
-            (incoming().status == 'pending_hod' && incoming().currentStage == 'hod' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'assignedTeacherUid', 'version', 'lastActionByUid', 'updatedAt']))
-            || (incoming().status == 'rejected' && incoming().currentStage == 'closed' && incoming().rejectedByRole == 'class_teacher' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'assignedTeacherUid', 'rejectedByRole', 'rejectionReason', 'version', 'lastActionByUid', 'updatedAt']))
-          )
-        )
-        || (
-          u.role == 'hod'
-          && existing().status == 'pending_hod'
-          && existing().currentStage == 'hod'
-          && (
-            (incoming().status == 'pending_guardian' && incoming().currentStage == 'guardian' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'hodUid', 'version', 'lastActionByUid', 'updatedAt']))
-            || (incoming().status == 'rejected' && incoming().currentStage == 'closed' && incoming().rejectedByRole == 'hod' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'hodUid', 'rejectedByRole', 'rejectionReason', 'version', 'lastActionByUid', 'updatedAt']))
-          )
-        )
-        || (
-          u.role == 'guardian'
-          && isGuardianForPass(u, existing())
-          && existing().status == 'pending_guardian'
-          && existing().currentStage == 'guardian'
-          && (
-            (incoming().status == 'approved_qr_ready' && incoming().currentStage == 'qr_active' && incoming().qrTokenId is string && incoming().qrTokenId.size() >= 1 && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'guardianUid', 'qrTokenId', 'version', 'lastActionByUid', 'updatedAt']))
-            || (incoming().status == 'rejected' && incoming().currentStage == 'closed' && incoming().rejectedByRole == 'guardian' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'guardianUid', 'rejectedByRole', 'rejectionReason', 'version', 'lastActionByUid', 'updatedAt']))
-          )
-        )
-        || (
-          u.role == 'security_guard'
-          && existing().status == 'approved_qr_ready'
-          && existing().currentStage == 'qr_active'
-          && incoming().status == 'exited'
-          && incoming().currentStage == 'exited'
-          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'version', 'lastActionByUid', 'updatedAt'])
-        )
-        || (
-          u.role == 'security_guard'
-          && existing().status == 'exited'
-          && existing().currentStage == 'exited'
-          && incoming().status == 'completed'
-          && incoming().currentStage == 'closed'
-          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'version', 'lastActionByUid', 'updatedAt'])
-        )
-        || (
-          (u.role == 'hod' || u.role == 'class_teacher')
-          && existing().status == 'approved_qr_ready'
-          && incoming().status == 'revoked'
-          && incoming().currentStage == 'closed'
-          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'rejectionReason', 'version', 'lastActionByUid', 'updatedAt'])
+          'guardianId' in passData
+          && isValidId(passData.guardianId)
+          && exists(/databases/$(database)/documents/guardians/$(passData.guardianId))
+          && ('uid' in get(/databases/$(database)/documents/guardians/$(passData.guardianId)).data)
+          && get(/databases/$(database)/documents/guardians/$(passData.guardianId)).data.uid == request.auth.uid
         )
       );
+    }
+
+    function canUpdateGatePassBase(passId) {
+      return isValidId(passId)
+        && isVerifiedUser()
+        && isValidGatePassRequest(incoming())
+        && incoming().id == existing().id
+        && incoming().passNumber == existing().passNumber
+        && incoming().studentId == existing().studentId
+        && incoming().studentUid == existing().studentUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().lastActionByUid == request.auth.uid
+        && incoming().version == existing().version + 1
+        && !(existing().status in ['rejected', 'revoked', 'completed', 'expired']);
     }
 
     function canRoleCreateGatePassApproval(u) {
@@ -854,22 +813,53 @@ service cloud.firestore {
         && (exists(/databases/$(database)/documents/guardians/$(incoming().guardianId)) || existsAfter(/databases/$(database)/documents/guardians/$(incoming().guardianId)))
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isValidId(passId)
-        && isVerifiedUser()
-        && isValidGatePassRequest(incoming())
-        && incoming().id == existing().id
-        && incoming().passNumber == existing().passNumber
-        && incoming().studentId == existing().studentId
-        && incoming().studentUid == existing().studentUid
-        && incoming().createdAt == existing().createdAt
-        && incoming().updatedAt == request.time
-        && incoming().lastActionByUid == request.auth.uid
-        && incoming().version == existing().version + 1
-        && !(existing().status in ['rejected', 'revoked', 'completed', 'expired'])
+      allow update: if canUpdateGatePassBase(passId) && isSuperAdmin();
+      allow update: if canUpdateGatePassBase(passId)
+        && isClassTeacher()
+        && canClassTeacherDecidePass(existing())
+        && existing().status == 'pending_teacher'
+        && existing().currentStage == 'class_teacher'
         && (
-          isBootstrapAdmin()
-          || (userExists() && canRoleUpdateGatePass(userDoc()))
+          (incoming().status == 'pending_hod' && incoming().currentStage == 'hod' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'assignedTeacherUid', 'version', 'lastActionByUid', 'updatedAt']))
+          || (incoming().status == 'rejected' && incoming().currentStage == 'closed' && incoming().rejectedByRole == 'class_teacher' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'assignedTeacherUid', 'rejectedByRole', 'rejectionReason', 'version', 'lastActionByUid', 'updatedAt']))
         );
+      allow update: if canUpdateGatePassBase(passId)
+        && isHod()
+        && existing().status == 'pending_hod'
+        && existing().currentStage == 'hod'
+        && (
+          (incoming().status == 'pending_guardian' && incoming().currentStage == 'guardian' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'hodUid', 'version', 'lastActionByUid', 'updatedAt']))
+          || (incoming().status == 'rejected' && incoming().currentStage == 'closed' && incoming().rejectedByRole == 'hod' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'hodUid', 'rejectedByRole', 'rejectionReason', 'version', 'lastActionByUid', 'updatedAt']))
+        );
+      allow update: if canUpdateGatePassBase(passId)
+        && isGuardian()
+        && isGuardianForPass(userDoc(), existing())
+        && existing().status == 'pending_guardian'
+        && existing().currentStage == 'guardian'
+        && (
+          (incoming().status == 'approved_qr_ready' && incoming().currentStage == 'qr_active' && incoming().qrTokenId is string && incoming().qrTokenId.size() >= 1 && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'guardianUid', 'qrTokenId', 'version', 'lastActionByUid', 'updatedAt']))
+          || (incoming().status == 'rejected' && incoming().currentStage == 'closed' && incoming().rejectedByRole == 'guardian' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'guardianUid', 'rejectedByRole', 'rejectionReason', 'version', 'lastActionByUid', 'updatedAt']))
+        );
+      allow update: if canUpdateGatePassBase(passId)
+        && isSecurityGuard()
+        && existing().status == 'approved_qr_ready'
+        && existing().currentStage == 'qr_active'
+        && incoming().status == 'exited'
+        && incoming().currentStage == 'exited'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'version', 'lastActionByUid', 'updatedAt']);
+      allow update: if canUpdateGatePassBase(passId)
+        && isSecurityGuard()
+        && existing().status == 'exited'
+        && existing().currentStage == 'exited'
+        && incoming().status == 'completed'
+        && incoming().currentStage == 'closed'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'version', 'lastActionByUid', 'updatedAt']);
+      allow update: if canUpdateGatePassBase(passId)
+        && (isHod() || isClassTeacher())
+        && existing().status == 'approved_qr_ready'
+        && incoming().status == 'revoked'
+        && incoming().currentStage == 'closed'
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentStage', 'rejectionReason', 'version', 'lastActionByUid', 'updatedAt']);
       allow delete: if false;
     }
 
@@ -897,11 +887,21 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
+    function canCreateGatePassTokenBase(tokenId) {
+      return isValidId(tokenId)
+        && isVerifiedUser()
+        && isValidGatePassToken(incoming())
+        && incoming().id == tokenId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+    }
+
     function canGuardianCreateTokenForPass(passData) {
       return passData.status in ['pending_guardian', 'approved_qr_ready']
         && (
           ('guardianUid' in passData && passData.guardianUid == request.auth.uid)
           || ('guardianEmail' in passData && matchesAuthEmail(passData.guardianEmail))
+          || ('guardianEmail' in passData && 'email' in userDoc() && userDoc().email is string && passData.guardianEmail.trim().lower() == userDoc().email.trim().lower())
         )
         && incoming().studentId == passData.studentId
         && incoming().studentUid == passData.studentUid
@@ -915,28 +915,6 @@ service cloud.firestore {
         && incoming().studentUid == passData.studentUid
         && 'qrTokenId' in passData
         && passData.qrTokenId == incoming().id;
-    }
-
-    function canRoleCreateGatePassToken(u) {
-      return u.status == 'active' && (
-        u.role == 'super_admin'
-        || (
-          u.role == 'guardian'
-          && incoming().status == 'active'
-          && incoming().exitUsed == false
-          && incoming().returnUsed == false
-          && exists(/databases/$(database)/documents/gatePassRequests/$(incoming().passId))
-          && canGuardianCreateTokenForPass(get(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data)
-        )
-        || (
-          u.role == 'student'
-          && incoming().status == 'active'
-          && incoming().exitUsed == false
-          && incoming().returnUsed == false
-          && exists(/databases/$(database)/documents/gatePassRequests/$(incoming().passId))
-          && canStudentCreateMissingTokenForPass(get(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data)
-        )
-      );
     }
 
     function canRoleUpdateGatePassToken(u) {
@@ -997,16 +975,21 @@ service cloud.firestore {
         || isSecurityGuard()
         || isAcademicStaff()
       );
-      allow create: if isValidId(tokenId)
-        && isVerifiedUser()
-        && isValidGatePassToken(incoming())
-        && incoming().id == tokenId
-        && incoming().createdAt == request.time
-        && incoming().updatedAt == request.time
-        && (
-          isBootstrapAdmin()
-          || (userExists() && canRoleCreateGatePassToken(userDoc()))
-        );
+      allow create: if canCreateGatePassTokenBase(tokenId) && isSuperAdmin();
+      allow create: if canCreateGatePassTokenBase(tokenId)
+        && isGuardian()
+        && incoming().status == 'active'
+        && incoming().exitUsed == false
+        && incoming().returnUsed == false
+        && exists(/databases/$(database)/documents/gatePassRequests/$(incoming().passId))
+        && canGuardianCreateTokenForPass(get(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data);
+      allow create: if canCreateGatePassTokenBase(tokenId)
+        && isStudent()
+        && incoming().status == 'active'
+        && incoming().exitUsed == false
+        && incoming().returnUsed == false
+        && exists(/databases/$(database)/documents/gatePassRequests/$(incoming().passId))
+        && canStudentCreateMissingTokenForPass(get(/databases/$(database)/documents/gatePassRequests/$(incoming().passId)).data);
       allow update: if isValidId(tokenId)
         && isVerifiedUser()
         && isValidGatePassToken(incoming())
