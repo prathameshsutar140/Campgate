@@ -1,15 +1,17 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   query,
   runTransaction,
   serverTimestamp,
+  setDoc,
   Timestamp,
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import {
   formatQrPayload,
   generateOpaqueTokenHex,
@@ -138,6 +140,169 @@ export async function submitGatePassRequest(params: {
   return passRef.id;
 }
 
+const PASS_REQUIRED_KEYS = [
+  'id',
+  'passNumber',
+  'institutionId',
+  'branchId',
+  'branchCode',
+  'academicYearId',
+  'semesterNumber',
+  'divisionName',
+  'studentId',
+  'studentUid',
+  'studentName',
+  'rollNumber',
+  'guardianId',
+  'guardianEmail',
+  'reasonCategory',
+  'reasonDetails',
+  'requestedExitAt',
+  'expectedReturnAt',
+  'status',
+  'currentStage',
+  'version',
+  'lastActionByUid',
+  'createdAt',
+  'updatedAt',
+] as const;
+
+const PASS_ALLOWED_KEYS = new Set<string>([
+  ...PASS_REQUIRED_KEYS,
+  'assignedTeacherUid',
+  'hodUid',
+  'guardianUid',
+  'rejectedByRole',
+  'rejectionReason',
+  'qrTokenId',
+]);
+
+const ID_RE = /^[a-zA-Z0-9_\-]+$/;
+
+function isTimestampLike(val: unknown): boolean {
+  return (
+    val instanceof Timestamp ||
+    (typeof val === 'object' &&
+      val !== null &&
+      typeof (val as { toMillis?: unknown }).toMillis === 'function')
+  );
+}
+
+function isOptionalIdOrEmpty(val: unknown): boolean {
+  return val === undefined || val === null || val === '' || (typeof val === 'string' && val.length <= 128 && ID_RE.test(val));
+}
+
+function getPassSchemaIssues(pass: Record<string, unknown>): string[] {
+  const issues: string[] = [];
+  for (const k of PASS_REQUIRED_KEYS) {
+    if (!(k in pass) || pass[k] === undefined) {
+      issues.push(`missing:${k}`);
+    }
+  }
+  for (const k of Object.keys(pass)) {
+    if (!PASS_ALLOWED_KEYS.has(k)) {
+      issues.push(`extraKey:${k}`);
+    }
+  }
+  if (typeof pass.id !== 'string' || pass.id.length > 128 || !ID_RE.test(pass.id)) issues.push('bad:id');
+  if (typeof pass.passNumber !== 'string' || pass.passNumber.length < 4 || pass.passNumber.length > 40) {
+    issues.push('bad:passNumber');
+  }
+  if (typeof pass.institutionId !== 'string' || pass.institutionId.length > 128 || !ID_RE.test(pass.institutionId)) {
+    issues.push('bad:institutionId');
+  }
+  if (typeof pass.branchId !== 'string' || pass.branchId.length > 128 || !ID_RE.test(pass.branchId)) {
+    issues.push('bad:branchId');
+  }
+  if (pass.branchCode !== 'CO') issues.push('bad:branchCode');
+  if (typeof pass.academicYearId !== 'string' || pass.academicYearId.length > 128 || !ID_RE.test(pass.academicYearId)) {
+    issues.push('bad:academicYearId');
+  }
+  if (typeof pass.semesterNumber !== 'number' || !Number.isInteger(pass.semesterNumber) || pass.semesterNumber < 1 || pass.semesterNumber > 6) {
+    issues.push(`bad:semesterNumber(${String(pass.semesterNumber)})`);
+  }
+  if (pass.divisionName !== 'A' && pass.divisionName !== 'B') {
+    issues.push(`bad:divisionName(${String(pass.divisionName)})`);
+  }
+  if (typeof pass.studentId !== 'string' || pass.studentId.length > 128 || !ID_RE.test(pass.studentId)) issues.push('bad:studentId');
+  if (typeof pass.studentUid !== 'string' || pass.studentUid.length > 128 || !ID_RE.test(pass.studentUid)) issues.push('bad:studentUid');
+  if (typeof pass.studentName !== 'string' || pass.studentName.length < 2 || pass.studentName.length > 120) {
+    issues.push('bad:studentName');
+  }
+  if (typeof pass.rollNumber !== 'string' || pass.rollNumber.length < 1 || pass.rollNumber.length > 32) {
+    issues.push('bad:rollNumber');
+  }
+  if (!isOptionalIdOrEmpty(pass.assignedTeacherUid)) issues.push('bad:assignedTeacherUid');
+  if (!isOptionalIdOrEmpty(pass.hodUid)) issues.push('bad:hodUid');
+  if (typeof pass.guardianId !== 'string' || pass.guardianId.length > 128 || !ID_RE.test(pass.guardianId)) {
+    issues.push('bad:guardianId');
+  }
+  if (!isOptionalIdOrEmpty(pass.guardianUid)) issues.push('bad:guardianUid');
+  if (typeof pass.guardianEmail !== 'string' || pass.guardianEmail.length < 5 || pass.guardianEmail.length > 160) {
+    issues.push('bad:guardianEmail');
+  }
+  if (
+    typeof pass.reasonCategory !== 'string' ||
+    !['Medical', 'Family Emergency', 'Official Duty', 'Personal', 'Academic'].includes(pass.reasonCategory)
+  ) {
+    issues.push(`bad:reasonCategory(${String(pass.reasonCategory)})`);
+  }
+  if (typeof pass.reasonDetails !== 'string' || pass.reasonDetails.length < 5 || pass.reasonDetails.length > 500) {
+    issues.push('bad:reasonDetails');
+  }
+  if (!isTimestampLike(pass.requestedExitAt)) issues.push('bad:requestedExitAt');
+  if (!isTimestampLike(pass.expectedReturnAt)) issues.push('bad:expectedReturnAt');
+  if (
+    typeof pass.status !== 'string' ||
+    ![
+      'pending_teacher',
+      'pending_hod',
+      'pending_guardian',
+      'approved_qr_ready',
+      'exited',
+      'completed',
+      'rejected',
+      'revoked',
+      'expired',
+    ].includes(pass.status)
+  ) {
+    issues.push(`bad:status(${String(pass.status)})`);
+  }
+  if (
+    typeof pass.currentStage !== 'string' ||
+    !['class_teacher', 'hod', 'guardian', 'qr_active', 'exited', 'closed'].includes(
+      pass.currentStage
+    )
+  ) {
+    issues.push(`bad:currentStage(${String(pass.currentStage)})`);
+  }
+  if (
+    pass.rejectedByRole !== undefined &&
+    pass.rejectedByRole !== null &&
+    pass.rejectedByRole !== '' &&
+    !['class_teacher', 'hod', 'guardian', 'super_admin'].includes(String(pass.rejectedByRole))
+  ) {
+    issues.push(`bad:rejectedByRole(${String(pass.rejectedByRole)})`);
+  }
+  if (
+    pass.rejectionReason !== undefined &&
+    pass.rejectionReason !== null &&
+    (typeof pass.rejectionReason !== 'string' || pass.rejectionReason.length > 400)
+  ) {
+    issues.push('bad:rejectionReason');
+  }
+  if (!isOptionalIdOrEmpty(pass.qrTokenId)) issues.push('bad:qrTokenId');
+  if (typeof pass.version !== 'number' || !Number.isInteger(pass.version) || pass.version < 1) {
+    issues.push(`bad:version(${String(pass.version)})`);
+  }
+  if (typeof pass.lastActionByUid !== 'string' || pass.lastActionByUid.length > 128 || !ID_RE.test(pass.lastActionByUid)) {
+    issues.push('bad:lastActionByUid');
+  }
+  if (!isTimestampLike(pass.createdAt)) issues.push('bad:createdAt');
+  if (!isTimestampLike(pass.updatedAt)) issues.push('bad:updatedAt');
+  return issues;
+}
+
 export async function processSequentialDecision(params: {
   passId: string;
   expectedVersion: number;
@@ -160,6 +325,16 @@ export async function processSequentialDecision(params: {
     actorRole,
     qrExpiryMinutes = 180,
   } = params;
+
+  const currentUser = auth.currentUser;
+  if (!currentUser) {
+    throw new Error('Your session has expired. Please sign in again.');
+  }
+  if (!currentUser.emailVerified) {
+    throw new Error('Your email address must be verified before approving or rejecting requests.');
+  }
+  const effectiveActorUid = currentUser.uid;
+  const effectiveActorEmail = currentUser.email || actorEmail;
 
   if (decision === 'rejected' && (!remarks || remarks.trim().length < 3)) {
     throw new Error('Rejection reason (minimum 3 characters) is required.');
@@ -186,54 +361,86 @@ export async function processSequentialDecision(params: {
   let studentName = '';
   let guardianEmail = '';
   let guardianUid: string | null = null;
+  let resolvedActorNameForApproval = 'CampusGate User';
   let debugPassStatus = 'unknown';
   let debugPassStage = 'unknown';
   let debugUserRole = 'unknown';
   let debugUserStatus = 'unknown';
+  let debugPassVersion: unknown = 'unknown';
+  let debugSchemaIssues = 'none';
+  let debugSemType = 'unknown';
+  let debugVerType = 'unknown';
+  let debugTxStep = 'read_pass';
+  let debugGuardianMatch = 'n/a';
+  let debugHasGuardianUid = 'n/a';
+
+  const actorRef = doc(db, 'users', effectiveActorUid);
+  const actorSnap = await getDoc(actorRef);
+  if (!actorSnap.exists()) {
+    throw new Error('Your user profile record was not found. Please sign out and sign in again.');
+  }
+  const actorData = actorSnap.data() as {
+    role?: string;
+    status?: string;
+    fullName?: string;
+  };
+  debugUserRole = String(actorData.role || 'unknown');
+  debugUserStatus = String(actorData.status || 'unknown');
+
+  if (actorData.status !== 'active') {
+    throw new Error(
+      `Your account status is "${debugUserStatus}". Contact Super Admin to activate your account.`
+    );
+  }
+  if (actorData.role !== actorRole) {
+    throw new Error(
+      `Role mismatch: your account is registered as "${debugUserRole}", not "${actorRole}". Please refresh the page.`
+    );
+  }
+
+  const rawActorName = (
+    actorName ||
+    actorData.fullName ||
+    currentUser.displayName ||
+    effectiveActorEmail ||
+    'CampusGate User'
+  ).trim();
+  const resolvedActorName = (rawActorName.length >= 2 ? rawActorName : 'CampusGate User').slice(
+    0,
+    120
+  );
+  resolvedActorNameForApproval = resolvedActorName;
+
+  let approvedPassStudentId = '';
+  let approvedPassStudentUid = '';
 
   try {
     await runTransaction(db, async (tx) => {
-      const actorRef = doc(db, 'users', actorUid);
-      const actorSnap = await tx.get(actorRef);
-      if (!actorSnap.exists()) {
-        throw new Error('Your user profile record was not found. Please sign out and sign in again.');
-      }
-      const actorData = actorSnap.data() as {
-        role?: string;
-        status?: string;
-        fullName?: string;
-      };
-      debugUserRole = String(actorData.role || 'unknown');
-      debugUserStatus = String(actorData.status || 'unknown');
-
-      if (actorData.status !== 'active') {
-        throw new Error(
-          `Your account status is "${debugUserStatus}". Contact Super Admin to activate your account.`
-        );
-      }
-      if (actorData.role !== actorRole) {
-        throw new Error(
-          `Role mismatch: your account is registered as "${debugUserRole}", not "${actorRole}". Please refresh the page.`
-        );
-      }
-
-      const rawActorName = (actorName || actorData.fullName || actorEmail || 'CampusGate User').trim();
-      const resolvedActorName = (rawActorName.length >= 2 ? rawActorName : 'CampusGate User').slice(
-        0,
-        120
-      );
-
       const snap = await tx.get(passRef);
       if (!snap.exists()) {
         throw new Error('Gate pass request not found.');
       }
-      const pass = snap.data() as GatePassRequest;
+      const rawPass = snap.data() as Record<string, unknown>;
+      const pass = rawPass as unknown as GatePassRequest;
       studentUid = pass.studentUid;
       studentName = pass.studentName;
       guardianEmail = pass.guardianEmail;
       guardianUid = pass.guardianUid || null;
+      approvedPassStudentId = pass.studentId;
+      approvedPassStudentUid = pass.studentUid;
       debugPassStatus = pass.status;
       debugPassStage = pass.currentStage;
+      debugPassVersion = pass.version;
+      debugSemType = typeof rawPass.semesterNumber;
+      debugVerType = typeof rawPass.version;
+
+      const schemaIssues = getPassSchemaIssues(rawPass);
+      debugSchemaIssues = schemaIssues.length > 0 ? schemaIssues.join(',') : 'none';
+      if (schemaIssues.length > 0) {
+        throw new Error(
+          `Gate pass record failed validation (${debugSchemaIssues}). Ask Super Admin to recreate or repair pass ${pass.passNumber || passId}.`
+        );
+      }
 
       if (pass.version !== expectedVersion) {
         throw new Error(
@@ -247,7 +454,7 @@ export async function processSequentialDecision(params: {
         if (pass.status !== 'pending_teacher' || pass.currentStage !== 'class_teacher') {
           throw new Error('Pass is no longer awaiting Class Teacher decision.');
         }
-        if (pass.assignedTeacherUid && pass.assignedTeacherUid !== actorUid) {
+        if (pass.assignedTeacherUid && pass.assignedTeacherUid !== effectiveActorUid) {
           const taRef = doc(
             db,
             'teacherAssignments',
@@ -255,30 +462,32 @@ export async function processSequentialDecision(params: {
           );
           const taSnap = await tx.get(taRef);
           const taData = taSnap.exists() ? taSnap.data() : null;
-          if (!taData || !taData.active || taData.teacherUid !== actorUid) {
+          if (!taData || !taData.active || taData.teacherUid !== effectiveActorUid) {
             throw new Error(
               `This gate pass is assigned to another Class Teacher for Sem ${pass.semesterNumber} Div ${pass.divisionName}.`
             );
           }
         }
         if (decision === 'approved') {
+          debugTxStep = 'update_pass';
           tx.update(passRef, {
             status: 'pending_hod',
             currentStage: 'hod',
-            assignedTeacherUid: actorUid,
+            assignedTeacherUid: effectiveActorUid,
             version: pass.version + 1,
-            lastActionByUid: actorUid,
+            lastActionByUid: effectiveActorUid,
             updatedAt: now,
           });
         } else {
+          debugTxStep = 'update_pass';
           tx.update(passRef, {
             status: 'rejected',
             currentStage: 'closed',
-            assignedTeacherUid: actorUid,
+            assignedTeacherUid: effectiveActorUid,
             rejectedByRole: 'class_teacher',
             rejectionReason: remarks!.trim(),
             version: pass.version + 1,
-            lastActionByUid: actorUid,
+            lastActionByUid: effectiveActorUid,
             updatedAt: now,
           });
         }
@@ -287,23 +496,25 @@ export async function processSequentialDecision(params: {
           throw new Error('Pass is no longer awaiting HOD decision.');
         }
         if (decision === 'approved') {
+          debugTxStep = 'update_pass';
           tx.update(passRef, {
             status: 'pending_guardian',
             currentStage: 'guardian',
-            hodUid: actorUid,
+            hodUid: effectiveActorUid,
             version: pass.version + 1,
-            lastActionByUid: actorUid,
+            lastActionByUid: effectiveActorUid,
             updatedAt: now,
           });
         } else {
+          debugTxStep = 'update_pass';
           tx.update(passRef, {
             status: 'rejected',
             currentStage: 'closed',
-            hodUid: actorUid,
+            hodUid: effectiveActorUid,
             rejectedByRole: 'hod',
             rejectionReason: remarks!.trim(),
             version: pass.version + 1,
-            lastActionByUid: actorUid,
+            lastActionByUid: effectiveActorUid,
             updatedAt: now,
           });
         }
@@ -311,76 +522,105 @@ export async function processSequentialDecision(params: {
         if (pass.status !== 'pending_guardian' || pass.currentStage !== 'guardian') {
           throw new Error('Pass is no longer awaiting Parent/Guardian confirmation.');
         }
-        if (
-          pass.guardianUid !== actorUid &&
-          pass.guardianEmail.trim().toLowerCase() !== actorEmail.trim().toLowerCase()
-        ) {
+        const uidMatches = Boolean(pass.guardianUid && pass.guardianUid === effectiveActorUid);
+        const emailMatches =
+          typeof pass.guardianEmail === 'string' &&
+          pass.guardianEmail.trim().toLowerCase() === effectiveActorEmail.trim().toLowerCase();
+        debugHasGuardianUid = String(Boolean(pass.guardianUid));
+        debugGuardianMatch = `${uidMatches ? 'uid' : ''}${uidMatches && emailMatches ? '+' : ''}${emailMatches ? 'email' : ''}` || 'none';
+        if (!uidMatches && !emailMatches) {
           throw new Error('Only the linked Parent/Guardian can confirm this request.');
         }
 
         if (decision === 'approved') {
-          const tokenRef = doc(db, 'gatePassTokens', generatedTokenId);
+          if (!/^[a-f0-9]{64}$/.test(generatedHash) || !generatedTokenId) {
+            throw new Error('Failed to generate valid cryptographic QR token hash.');
+          }
+          debugTxStep = 'update_pass';
           tx.update(passRef, {
             status: 'approved_qr_ready',
             currentStage: 'qr_active',
-            guardianUid: actorUid,
+            guardianUid: effectiveActorUid,
             qrTokenId: generatedTokenId,
             version: pass.version + 1,
-            lastActionByUid: actorUid,
-            updatedAt: now,
-          });
-          tx.set(tokenRef, {
-            id: generatedTokenId,
-            passId,
-            studentId: pass.studentId,
-            studentUid: pass.studentUid,
-            tokenHash: generatedHash,
-            status: 'active',
-            exitUsed: false,
-            returnUsed: false,
-            expiresAt: Timestamp.fromMillis(Date.now() + safeExpiryMinutes * 60 * 1000),
-            exitedAt: null,
-            returnedAt: null,
-            revokedAt: null,
-            revokedByUid: null,
-            revocationReason: null,
-            createdAt: now,
+            lastActionByUid: effectiveActorUid,
             updatedAt: now,
           });
         } else {
+          debugTxStep = 'update_pass';
           tx.update(passRef, {
             status: 'rejected',
             currentStage: 'closed',
-            guardianUid: actorUid,
+            guardianUid: effectiveActorUid,
             rejectedByRole: 'guardian',
             rejectionReason: remarks!.trim(),
             version: pass.version + 1,
-            lastActionByUid: actorUid,
+            lastActionByUid: effectiveActorUid,
             updatedAt: now,
           });
         }
       }
-
-      tx.set(approvalRef, {
-        id: approvalRef.id,
-        passId,
-        studentUid: pass.studentUid,
-        stage: actorRole,
-        decision,
-        actorUid,
-        actorName: resolvedActorName,
-        actorRole,
-        remarks: remarks?.trim() || null,
-        expectedVersion,
-        decidedAt: now,
-      });
     });
   } catch (error) {
     if (error instanceof Error && error.message.includes('Missing or insufficient permissions')) {
       const diagError = new Error(
-        `${error.message} [actorRole=${actorRole}, userRole=${debugUserRole}, userStatus=${debugUserStatus}, passStatus=${debugPassStatus}, passStage=${debugPassStage}]`
+        `${error.message} [txStep=${debugTxStep}, actorRole=${actorRole}, decision=${decision}, remarksLen=${remarks ? remarks.trim().length : 0}, userRole=${debugUserRole}, userStatus=${debugUserStatus}, passStatus=${debugPassStatus}, passStage=${debugPassStage}, authMatch=${actorUid === effectiveActorUid}, emailVerified=${String(currentUser.emailVerified)}, passVersion=${String(debugPassVersion)}, expectedVersion=${String(expectedVersion)}, semType=${debugSemType}, verType=${debugVerType}, guardianMatch=${debugGuardianMatch}, hasGuardianUid=${debugHasGuardianUid}, passGuardianEmail=${guardianEmail}, actorEmail=${effectiveActorEmail}, qrTokenId=${generatedTokenId}, schemaIssues=${debugSchemaIssues}]`
       );
       handleFirestoreError(diagError, OperationType.UPDATE, `gatePassRequests/${passId}`);
+    }
+    throw error;
+  }
+
+  if (actorRole === 'guardian' && decision === 'approved') {
+    const tokenRef = doc(db, 'gatePassTokens', generatedTokenId);
+    const tokenNow = serverTimestamp();
+    try {
+      await setDoc(tokenRef, {
+        id: generatedTokenId,
+        passId,
+        studentId: approvedPassStudentId,
+        studentUid: approvedPassStudentUid,
+        tokenHash: generatedHash,
+        status: 'active',
+        exitUsed: false,
+        returnUsed: false,
+        expiresAt: Timestamp.fromMillis(Date.now() + safeExpiryMinutes * 60 * 1000),
+        exitedAt: null,
+        returnedAt: null,
+        revokedAt: null,
+        revokedByUid: null,
+        revocationReason: null,
+        createdAt: tokenNow,
+        updatedAt: tokenNow,
+      });
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('Missing or insufficient permissions')) {
+        const diagError = new Error(
+          `${error.message} [txStep=set_token, actorRole=${actorRole}, decision=${decision}, userRole=${debugUserRole}, userStatus=${debugUserStatus}, authMatch=${actorUid === effectiveActorUid}, emailVerified=${String(currentUser.emailVerified)}, guardianMatch=${debugGuardianMatch}, hasGuardianUid=${debugHasGuardianUid}]`
+        );
+        handleFirestoreError(diagError, OperationType.CREATE, `gatePassTokens/${generatedTokenId}`);
+      }
+      throw error;
+    }
+  }
+
+  try {
+    await setDoc(approvalRef, {
+      id: approvalRef.id,
+      passId,
+      studentUid,
+      stage: actorRole,
+      decision,
+      actorUid: effectiveActorUid,
+      actorName: resolvedActorNameForApproval,
+      actorRole,
+      remarks: remarks?.trim() || null,
+      expectedVersion,
+      decidedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    if (error instanceof Error && error.message.includes('Missing or insufficient permissions')) {
+      handleFirestoreError(error, OperationType.CREATE, `gatePassApprovals/${approvalRef.id}`);
     }
     throw error;
   }
@@ -451,9 +691,9 @@ export async function processSequentialDecision(params: {
   }
 
   await recordAuditLog({
-    actorUid,
+    actorUid: effectiveActorUid,
     actorRole,
-    actorEmail,
+    actorEmail: effectiveActorEmail,
     action: `STAGE_${actorRole.toUpperCase()}_${decision.toUpperCase()}`,
     targetCollection: 'gatePassRequests',
     targetId: passId,
@@ -473,22 +713,55 @@ export async function rotateStudentQrToken(params: {
   const rawToken = generateOpaqueTokenHex(32);
   const newHash = await sha256Hex(rawToken);
   const tokenRef = doc(db, 'gatePassTokens', params.tokenId);
+  const effectiveStudentUid = auth.currentUser?.uid || params.studentUid;
+  const effectiveStudentEmail = auth.currentUser?.email || params.studentEmail;
 
   try {
-    await runTransaction(db, async (tx) => {
-      const snap = await tx.get(tokenRef);
-      if (!snap.exists()) {
-        throw new Error('QR token record not found.');
+    const existingToken = await getDoc(tokenRef);
+    if (!existingToken.exists()) {
+      const passSnap = await getDoc(doc(db, 'gatePassRequests', params.passId));
+      if (!passSnap.exists()) {
+        throw new Error('Gate pass request not found.');
       }
-      const data = snap.data();
-      if (data.status !== 'active' || data.exitUsed) {
-        throw new Error('Cannot rotate QR token after exit or revocation.');
+      const passData = passSnap.data() as GatePassRequest;
+      if (passData.status !== 'approved_qr_ready' || passData.qrTokenId !== params.tokenId) {
+        throw new Error('QR token record not found or pass is not ready.');
       }
-      tx.update(tokenRef, {
+      const now = serverTimestamp();
+      await setDoc(tokenRef, {
+        id: params.tokenId,
+        passId: params.passId,
+        studentId: passData.studentId,
+        studentUid: passData.studentUid,
         tokenHash: newHash,
-        updatedAt: serverTimestamp(),
+        status: 'active',
+        exitUsed: false,
+        returnUsed: false,
+        expiresAt: Timestamp.fromMillis(Date.now() + 180 * 60 * 1000),
+        exitedAt: null,
+        returnedAt: null,
+        revokedAt: null,
+        revokedByUid: null,
+        revocationReason: null,
+        createdAt: now,
+        updatedAt: now,
       });
-    });
+    } else {
+      await runTransaction(db, async (tx) => {
+        const snap = await tx.get(tokenRef);
+        if (!snap.exists()) {
+          throw new Error('QR token record not found.');
+        }
+        const data = snap.data();
+        if (data.status !== 'active' || data.exitUsed) {
+          throw new Error('Cannot rotate QR token after exit or revocation.');
+        }
+        tx.update(tokenRef, {
+          tokenHash: newHash,
+          updatedAt: serverTimestamp(),
+        });
+      });
+    }
   } catch (error) {
     if (error instanceof Error && error.message.includes('Missing or insufficient permissions')) {
       handleFirestoreError(error, OperationType.UPDATE, `gatePassTokens/${params.tokenId}`);
@@ -500,9 +773,9 @@ export async function rotateStudentQrToken(params: {
   saveEphemeralQrSecret(params.passId, qrPayload);
 
   await recordAuditLog({
-    actorUid: params.studentUid,
+    actorUid: effectiveStudentUid,
     actorRole: 'student',
-    actorEmail: params.studentEmail,
+    actorEmail: effectiveStudentEmail,
     action: 'ROTATE_QR_TOKEN',
     targetCollection: 'gatePassTokens',
     targetId: params.tokenId,
@@ -660,31 +933,49 @@ export async function verifyAndRecordGateScan(params: {
     );
   }
 
+  const currentUser = auth.currentUser;
+  const effectiveGuardUid = currentUser?.uid || params.guardUid;
+  const rawGuardName = (
+    params.guardName ||
+    currentUser?.displayName ||
+    currentUser?.email ||
+    'Security Guard'
+  ).trim();
+  const safeGuardName = (rawGuardName.length >= 2 ? rawGuardName : 'Security Guard').slice(0, 120);
+  const effectiveGuardEmail = currentUser?.email || params.guardEmail;
+
   const parsed = parseQrPayload(params.qrPayload);
   if (!parsed) {
     const failMovRef = doc(collection(db, 'gateMovements'));
-    await writeBatch(db)
-      .set(failMovRef, {
-        id: failMovRef.id,
-        passId: null,
-        tokenId: null,
-        studentId: null,
-        studentUid: null,
-        studentName: null,
-        rollNumber: null,
-        semesterNumber: null,
-        divisionName: null,
-        movementType: 'invalid_attempt',
-        guardUid: params.guardUid,
-        guardName: params.guardName,
-        scanResult: 'rejected_invalid',
-        remarks: 'Malformed QR payload scanned at gate',
-        expectedReturnAt: null,
-        actualTime: serverTimestamp(),
-        isLateReturn: false,
-        createdAt: serverTimestamp(),
-      })
-      .commit();
+    try {
+      await writeBatch(db)
+        .set(failMovRef, {
+          id: failMovRef.id,
+          passId: null,
+          tokenId: null,
+          studentId: null,
+          studentUid: null,
+          studentName: null,
+          rollNumber: null,
+          semesterNumber: null,
+          divisionName: null,
+          movementType: 'invalid_attempt',
+          guardUid: effectiveGuardUid,
+          guardName: safeGuardName,
+          scanResult: 'rejected_invalid',
+          remarks: 'Malformed QR payload scanned at gate',
+          expectedReturnAt: null,
+          actualTime: serverTimestamp(),
+          isLateReturn: false,
+          createdAt: serverTimestamp(),
+        })
+        .commit();
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('Missing or insufficient permissions')) {
+        handleFirestoreError(error, OperationType.CREATE, `gateMovements/${failMovRef.id}`);
+      }
+      throw error;
+    }
 
     return {
       ok: false,
@@ -734,8 +1025,8 @@ export async function verifyAndRecordGateScan(params: {
           semesterNumber: null,
           divisionName: null,
           movementType: 'invalid_attempt',
-          guardUid: params.guardUid,
-          guardName: params.guardName,
+          guardUid: effectiveGuardUid,
+          guardName: safeGuardName,
           scanResult: 'rejected_invalid',
           remarks: 'Token ID not found in Firestore',
           expectedReturnAt: null,
@@ -784,8 +1075,8 @@ export async function verifyAndRecordGateScan(params: {
           semesterNumber: pass.semesterNumber,
           divisionName: pass.divisionName,
           movementType: 'invalid_attempt',
-          guardUid: params.guardUid,
-          guardName: params.guardName,
+          guardUid: effectiveGuardUid,
+          guardName: safeGuardName,
           scanResult,
           remarks,
           expectedReturnAt: pass.expectedReturnAt,
@@ -874,7 +1165,7 @@ export async function verifyAndRecordGateScan(params: {
           status: 'exited',
           currentStage: 'exited',
           version: pass.version + 1,
-          lastActionByUid: params.guardUid,
+          lastActionByUid: effectiveGuardUid,
           updatedAt: now,
         });
         tx.set(movRef, {
@@ -888,8 +1179,8 @@ export async function verifyAndRecordGateScan(params: {
           semesterNumber: pass.semesterNumber,
           divisionName: pass.divisionName,
           movementType: 'exit',
-          guardUid: params.guardUid,
-          guardName: params.guardName,
+          guardUid: effectiveGuardUid,
+          guardName: safeGuardName,
           scanResult: 'valid_exit',
           remarks: 'Verified exit at main gate',
           expectedReturnAt: pass.expectedReturnAt,
@@ -953,7 +1244,7 @@ export async function verifyAndRecordGateScan(params: {
           status: 'completed',
           currentStage: 'closed',
           version: pass.version + 1,
-          lastActionByUid: params.guardUid,
+          lastActionByUid: effectiveGuardUid,
           updatedAt: now,
         });
         tx.set(movRef, {
@@ -967,8 +1258,8 @@ export async function verifyAndRecordGateScan(params: {
           semesterNumber: pass.semesterNumber,
           divisionName: pass.divisionName,
           movementType: 'return',
-          guardUid: params.guardUid,
-          guardName: params.guardName,
+          guardUid: effectiveGuardUid,
+          guardName: safeGuardName,
           scanResult: 'valid_return',
           remarks: isLateReturn ? 'Returned late past grace period' : 'Returned on time',
           expectedReturnAt: pass.expectedReturnAt,
@@ -1030,9 +1321,9 @@ export async function verifyAndRecordGateScan(params: {
     });
 
     await recordAuditLog({
-      actorUid: params.guardUid,
+      actorUid: effectiveGuardUid,
       actorRole: 'security_guard',
-      actorEmail: params.guardEmail,
+      actorEmail: effectiveGuardEmail,
       action: isExit ? 'GATE_EXIT_VERIFIED' : 'GATE_RETURN_VERIFIED',
       targetCollection: 'gatePassRequests',
       targetId: outcome.passId,
@@ -1041,9 +1332,9 @@ export async function verifyAndRecordGateScan(params: {
     });
   } else {
     await recordAuditLog({
-      actorUid: params.guardUid,
+      actorUid: effectiveGuardUid,
       actorRole: 'security_guard',
-      actorEmail: params.guardEmail,
+      actorEmail: effectiveGuardEmail,
       action: 'GATE_SCAN_REJECTED',
       targetCollection: 'gatePassTokens',
       targetId: parsed.tokenId,

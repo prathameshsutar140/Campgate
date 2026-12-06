@@ -64,7 +64,9 @@ export const StudentPortalPanel: React.FC<StudentPortalPanelProps> = ({
     },
   });
 
-  const activePass = gatePasses.find((p) => p.status === 'approved_qr_ready');
+  const activePass = gatePasses.find(
+    (p) => p.status === 'approved_qr_ready' || p.status === 'exited'
+  );
 
   const onSubmitPass = async (values: CreateGatePassInput) => {
     setFeedback(null);
@@ -133,10 +135,14 @@ export const StudentPortalPanel: React.FC<StudentPortalPanelProps> = ({
               {activePass.passNumber} · Approved by Teacher, HOD &amp; Parent
             </p>
             <h3 className="text-base font-semibold text-emerald-950 dark:text-emerald-100 mt-0.5">
-              Your QR Gate Pass is Ready
+              {activePass.status === 'exited'
+                ? 'Gate Pass Active — Present QR on Return'
+                : 'Your QR Gate Pass is Ready'}
             </h3>
             <p className="text-xs text-emerald-800 dark:text-emerald-300 mt-0.5">
-              Present this QR code to the Security Guard at the main gate.
+              {activePass.status === 'exited'
+                ? 'You have exited campus. Present this same QR code to the Security Guard when returning.'
+                : 'Present this QR code to the Security Guard at the main gate.'}
             </p>
           </div>
           <button
@@ -284,7 +290,7 @@ export const StudentPortalPanel: React.FC<StudentPortalPanelProps> = ({
           pass={activeQrPass}
           studentUid={studentUid}
           studentEmail={studentEmail}
-          canRotate={true}
+          canRotate={activeQrPass.status === 'approved_qr_ready'}
           onClose={() => setActiveQrPass(null)}
         />
       )}

@@ -233,7 +233,8 @@ export const ApprovalQueueTable: React.FC<ApprovalQueueTableProps> = ({
                           Timeline
                         </button>
 
-                        {pass.status === 'approved_qr_ready' && actorRole === 'student' && (
+                        {(pass.status === 'approved_qr_ready' || pass.status === 'exited') &&
+                          actorRole === 'student' && (
                           <button
                             type="button"
                             onClick={() => setQrPass(pass)}
@@ -307,7 +308,7 @@ export const ApprovalQueueTable: React.FC<ApprovalQueueTableProps> = ({
           pass={qrPass}
           studentUid={actorUid}
           studentEmail={actorEmail}
-          canRotate={actorRole === 'student'}
+          canRotate={actorRole === 'student' && qrPass.status === 'approved_qr_ready'}
           onClose={() => setQrPass(null)}
         />
       )}
