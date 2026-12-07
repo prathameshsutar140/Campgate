@@ -333,6 +333,11 @@ export async function processSequentialDecision(params: {
   if (!currentUser.emailVerified) {
     throw new Error('Your email address must be verified before approving or rejecting requests.');
   }
+  try {
+    await currentUser.getIdToken(true);
+  } catch {
+    // Proceed with current cached token if refresh fails transiently
+  }
   const effectiveActorUid = currentUser.uid;
   const effectiveActorEmail = currentUser.email || actorEmail;
 
@@ -373,6 +378,7 @@ export async function processSequentialDecision(params: {
   let debugTxStep = 'read_pass';
   let debugGuardianMatch = 'n/a';
   let debugHasGuardianUid = 'n/a';
+  let debugExtraPassMeta = '';
 
   const actorRef = doc(db, 'users', effectiveActorUid);
   const actorSnap = await getDoc(actorRef);
@@ -383,6 +389,7 @@ export async function processSequentialDecision(params: {
     role?: string;
     status?: string;
     fullName?: string;
+    email?: string;
   };
   debugUserRole = String(actorData.role || 'unknown');
   debugUserStatus = String(actorData.status || 'unknown');
@@ -433,6 +440,7 @@ export async function processSequentialDecision(params: {
       debugPassVersion = pass.version;
       debugSemType = typeof rawPass.semesterNumber;
       debugVerType = typeof rawPass.version;
+      debugExtraPassMeta = `docIdMatch=${String(rawPass.id === passId)}, keys=${Object.keys(rawPass).length}, actorDocEmail=${String(actorData.email || '')}`;
 
       const schemaIssues = getPassSchemaIssues(rawPass);
       debugSchemaIssues = schemaIssues.length > 0 ? schemaIssues.join(',') : 'none';
@@ -564,7 +572,7 @@ export async function processSequentialDecision(params: {
   } catch (error) {
     if (error instanceof Error && error.message.includes('Missing or insufficient permissions')) {
       const diagError = new Error(
-        `${error.message} [txStep=${debugTxStep}, actorRole=${actorRole}, decision=${decision}, remarksLen=${remarks ? remarks.trim().length : 0}, userRole=${debugUserRole}, userStatus=${debugUserStatus}, passStatus=${debugPassStatus}, passStage=${debugPassStage}, authMatch=${actorUid === effectiveActorUid}, emailVerified=${String(currentUser.emailVerified)}, passVersion=${String(debugPassVersion)}, expectedVersion=${String(expectedVersion)}, semType=${debugSemType}, verType=${debugVerType}, guardianMatch=${debugGuardianMatch}, hasGuardianUid=${debugHasGuardianUid}, passGuardianEmail=${guardianEmail}, actorEmail=${effectiveActorEmail}, qrTokenId=${generatedTokenId}, schemaIssues=${debugSchemaIssues}]`
+        `${error.message} [txStep=${debugTxStep}, actorRole=${actorRole}, decision=${decision}, remarksLen=${remarks ? remarks.trim().length : 0}, userRole=${debugUserRole}, userStatus=${debugUserStatus}, passStatus=${debugPassStatus}, passStage=${debugPassStage}, authMatch=${actorUid === effectiveActorUid}, emailVerified=${String(currentUser.emailVerified)}, passVersion=${String(debugPassVersion)}, expectedVersion=${String(expectedVersion)}, semType=${debugSemType}, verType=${debugVerType}, guardianMatch=${debugGuardianMatch}, hasGuardianUid=${debugHasGuardianUid}, passGuardianEmail=${guardianEmail}, actorEmail=${effectiveActorEmail}, qrTokenId=${generatedTokenId}, schemaIssues=${debugSchemaIssues}, ${debugExtraPassMeta}]`
       );
       handleFirestoreError(diagError, OperationType.UPDATE, `gatePassRequests/${passId}`);
     }

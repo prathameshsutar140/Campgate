@@ -40,7 +40,8 @@ export const PassTimelineModal: React.FC<PassTimelineModalProps> = ({
         if (pass.rejectedByRole === 'class_teacher' || teacherDecision?.decision === 'rejected') return 1;
         if (pass.rejectedByRole === 'hod' || hodDecision?.decision === 'rejected') return 2;
         if (pass.rejectedByRole === 'guardian' || guardianDecision?.decision === 'rejected') return 3;
-        if (pass.hodUid) return 2;
+        if (hodDecision?.decision === 'approved') return 3;
+        if (teacherDecision?.decision === 'approved' || pass.hodUid) return 2;
         return 1;
       default:
         return 1;
@@ -49,21 +50,27 @@ export const PassTimelineModal: React.FC<PassTimelineModalProps> = ({
 
   const teacherRejected =
     teacherDecision?.decision === 'rejected' ||
-    (pass.status === 'rejected' && pass.rejectedByRole === 'class_teacher');
+    (pass.status === 'rejected' &&
+      (pass.rejectedByRole === 'class_teacher' ||
+        (!pass.rejectedByRole && !hodDecision && !guardianDecision && stageOrderReached === 1)));
   const teacherDone =
     teacherDecision?.decision === 'approved' ||
     (!teacherRejected && stageOrderReached >= 2);
 
   const hodRejected =
     hodDecision?.decision === 'rejected' ||
-    (pass.status === 'rejected' && pass.rejectedByRole === 'hod');
+    (pass.status === 'rejected' &&
+      (pass.rejectedByRole === 'hod' ||
+        (!pass.rejectedByRole && !guardianDecision && stageOrderReached === 2)));
   const hodDone =
     hodDecision?.decision === 'approved' ||
     (!hodRejected && !teacherRejected && stageOrderReached >= 3);
 
   const guardianRejected =
     guardianDecision?.decision === 'rejected' ||
-    (pass.status === 'rejected' && pass.rejectedByRole === 'guardian');
+    (pass.status === 'rejected' &&
+      (pass.rejectedByRole === 'guardian' ||
+        (!pass.rejectedByRole && stageOrderReached === 3)));
   const guardianDone =
     guardianDecision?.decision === 'approved' ||
     (!guardianRejected && !hodRejected && !teacherRejected && stageOrderReached >= 4);
@@ -171,12 +178,16 @@ export const PassTimelineModal: React.FC<PassTimelineModalProps> = ({
           : pass.status === 'expired'
           ? 'QR pass expired before completion'
           : pass.status === 'rejected'
-          ? 'Closed without QR generation'
+          ? pass.rejectedByRole === 'super_admin'
+            ? `Rejected by Super Admin${pass.rejectionReason ? `: ${pass.rejectionReason}` : ''}`
+            : 'Closed without QR generation'
           : 'Issued only after all 3 approvals',
       state:
         pass.status === 'completed'
           ? ('done' as const)
-          : pass.status === 'revoked' || pass.status === 'expired'
+          : pass.status === 'revoked' ||
+            pass.status === 'expired' ||
+            (pass.status === 'rejected' && pass.rejectedByRole === 'super_admin')
           ? ('rejected' as const)
           : pass.status === 'approved_qr_ready' || pass.status === 'exited'
           ? ('current' as const)
