@@ -591,20 +591,31 @@ export const StudentGuardianManager: React.FC<StudentGuardianManagerProps> = ({
                           <button
                             key={st}
                             type="button"
-                            onClick={() =>
-                              void markClassAttendance({
-                                studentId: s.id,
-                                studentUid: s.uid,
-                                studentName: s.fullName,
-                                rollNumber: s.rollNumber,
-                                semesterNumber: s.semesterNumber,
-                                divisionName: s.divisionName,
-                                academicYearId: s.academicYearId,
-                                date: attDate,
-                                status: st,
-                                actorUid,
-                              })
-                            }
+                            onClick={async () => {
+                              setFeedback(null);
+                              try {
+                                await markClassAttendance({
+                                  studentId: s.id,
+                                  studentUid: s.uid,
+                                  studentName: s.fullName,
+                                  rollNumber: s.rollNumber,
+                                  semesterNumber: s.semesterNumber,
+                                  divisionName: s.divisionName,
+                                  academicYearId: s.academicYearId,
+                                  date: attDate,
+                                  status: st,
+                                  actorUid,
+                                });
+                              } catch (err) {
+                                setFeedback({
+                                  type: 'err',
+                                  text:
+                                    err instanceof Error
+                                      ? err.message
+                                      : 'Failed to update class attendance.',
+                                });
+                              }
+                            }}
                             className={`px-2.5 py-1 rounded text-xs font-medium border ${
                               rec?.status === st
                                 ? 'bg-slate-900 text-white border-slate-900 dark:bg-slate-100 dark:text-slate-900'

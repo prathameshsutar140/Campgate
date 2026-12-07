@@ -251,6 +251,7 @@
         "id": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
         "passId": { "type": "string", "minLength": 1, "maxLength": 128 },
         "studentUid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "guardianEmail": { "type": "string", "maxLength": 160 },
         "stage": { "type": "string", "enum": ["class_teacher", "hod", "guardian"] },
         "decision": { "type": "string", "enum": ["approved", "rejected"] },
         "actorUid": { "type": "string", "minLength": 1, "maxLength": 128 },

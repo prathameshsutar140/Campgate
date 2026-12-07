@@ -246,6 +246,7 @@ export interface GatePassApproval {
   id: string;
   passId: string;
   studentUid: string;
+  guardianEmail?: string | null;
   stage: 'class_teacher' | 'hod' | 'guardian';
   decision: 'approved' | 'rejected';
   actorUid: string;

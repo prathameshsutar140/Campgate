@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { doc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { Database, KeyRound, Settings, ShieldCheck, UserPlus } from 'lucide-react';
 import { db, handleFirestoreError, OperationType } from '../lib/firebase';
@@ -52,6 +52,32 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
   const [graceMinutes, setGraceMinutes] = useState(settings?.lateReturnGraceMinutes ?? 15);
   const [appCheckEnforced, setAppCheckEnforced] = useState(settings?.appCheckEnforced ?? false);
 
+  useEffect(() => {
+    if (!settings) return;
+    setQrExpiryMinutes(settings.qrExpiryMinutes);
+    setMaxDailyPasses(settings.maxDailyPassesPerStudent);
+    setSameDayOnly(settings.allowSameDayReturnOnly);
+    setGraceMinutes(settings.lateReturnGraceMinutes);
+    setAppCheckEnforced(settings.appCheckEnforced);
+  }, [settings]);
+
+  const reportAdminError = (err: unknown, op: OperationType, path: string, fallback: string) => {
+    try {
+      handleFirestoreError(err, op, path);
+    } catch (formatted) {
+      let text = fallback;
+      if (formatted instanceof Error) {
+        try {
+          const parsed = JSON.parse(formatted.message) as { error?: string };
+          text = parsed.error || formatted.message;
+        } catch {
+          text = formatted.message;
+        }
+      }
+      setFeedback({ type: 'err', text });
+    }
+  };
+
   const handleIssueInvite = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
@@ -98,11 +124,12 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
       });
       setFeedback({ type: 'ok', text: `Updated ${targetUser.fullName} to ${ROLE_LABELS[nextRole]}.` });
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.uid}`);
+      reportAdminError(err, OperationType.UPDATE, `users/${targetUser.uid}`, 'Failed to update role.');
     }
   };
 
   const handleToggleUserStatus = async (targetUser: AppUser) => {
+    setFeedback(null);
     const nextStatus = targetUser.status === 'active' ? 'suspended' : 'active';
     try {
       await updateDoc(doc(db, 'users', targetUser.uid), {
@@ -119,8 +146,14 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
         details: `Set ${targetUser.email} status to ${nextStatus}`,
         severity: 'security',
       });
+      setFeedback({ type: 'ok', text: `Set ${targetUser.fullName} status to ${nextStatus}.` });
     } catch (err) {
-      handleFirestoreError(err, OperationType.UPDATE, `users/${targetUser.uid}`);
+      reportAdminError(
+        err,
+        OperationType.UPDATE,
+        `users/${targetUser.uid}`,
+        'Failed to toggle user status.'
+      );
     }
   };
 
@@ -167,7 +200,12 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
       });
       setFeedback({ type: 'ok', text: 'System configuration saved to Firestore.' });
     } catch (err) {
-      handleFirestoreError(err, OperationType.WRITE, 'systemSettings/default');
+      reportAdminError(
+        err,
+        OperationType.WRITE,
+        'systemSettings/default',
+        'Failed to save settings.'
+      );
     }
   };
 

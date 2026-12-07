@@ -67,6 +67,9 @@ export const StudentPortalPanel: React.FC<StudentPortalPanelProps> = ({
   const activePass = gatePasses.find(
     (p) => p.status === 'approved_qr_ready' || p.status === 'exited'
   );
+  const liveActiveQrPass = activeQrPass
+    ? gatePasses.find((p) => p.id === activeQrPass.id) || activeQrPass
+    : null;
 
   const onSubmitPass = async (values: CreateGatePassInput) => {
     setFeedback(null);
@@ -285,12 +288,12 @@ export const StudentPortalPanel: React.FC<StudentPortalPanelProps> = ({
         </div>
       </div>
 
-      {activeQrPass && (
+      {liveActiveQrPass && (
         <QrPassModal
-          pass={activeQrPass}
+          pass={liveActiveQrPass}
           studentUid={studentUid}
           studentEmail={studentEmail}
-          canRotate={activeQrPass.status === 'approved_qr_ready'}
+          canRotate={liveActiveQrPass.status === 'approved_qr_ready'}
           onClose={() => setActiveQrPass(null)}
         />
       )}

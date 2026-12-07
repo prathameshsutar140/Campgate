@@ -7,7 +7,7 @@ import {
   where,
   type Unsubscribe,
 } from 'firebase/firestore';
-import { db, handleFirestoreError, OperationType } from '../lib/firebase';
+import { auth, db, handleFirestoreError, OperationType } from '../lib/firebase';
 import { BRANCH_CODE, INSTITUTION_ID } from '../lib/validation';
 import type {
   AcademicYear,
@@ -46,36 +46,48 @@ export interface CampusDataState {
   auditLogs: AuditLog[];
 }
 
+const EMPTY_CAMPUS_DATA: Omit<CampusDataState, 'loading'> = {
+  academicYears: [],
+  systemSettings: null,
+  users: [],
+  invitations: [],
+  students: [],
+  guardians: [],
+  studentGuardians: [],
+  teacherAssignments: [],
+  gatePasses: [],
+  approvals: [],
+  tokens: [],
+  movements: [],
+  attendance: [],
+  notifications: [],
+  auditLogs: [],
+};
+
+function sortPassesNewestFirst(passes: GatePassRequest[]): GatePassRequest[] {
+  return [...passes].sort(
+    (a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0)
+  );
+}
+
 export function useCampusData(appUser: AppUser | null): CampusDataState {
   const [state, setState] = useState<CampusDataState>({
     loading: true,
-    academicYears: [],
-    systemSettings: null,
-    users: [],
-    invitations: [],
-    students: [],
-    guardians: [],
-    studentGuardians: [],
-    teacherAssignments: [],
-    gatePasses: [],
-    approvals: [],
-    tokens: [],
-    movements: [],
-    attendance: [],
-    notifications: [],
-    auditLogs: [],
+    ...EMPTY_CAMPUS_DATA,
   });
 
   useEffect(() => {
     if (!appUser) {
-      setState((prev) => ({ ...prev, loading: false }));
+      setState({ loading: false, ...EMPTY_CAMPUS_DATA });
       return;
     }
+
+    setState({ loading: true, ...EMPTY_CAMPUS_DATA });
 
     const unsubs: Unsubscribe[] = [];
     const role = appUser.role;
     const uid = appUser.uid;
-    const email = appUser.email.toLowerCase();
+    const email = (auth.currentUser?.email || appUser.email).trim().toLowerCase();
 
     const sub = <T,>(
       path: string,
@@ -139,7 +151,7 @@ export function useCampusData(appUser: AppUser | null): CampusDataState {
         (studentGuardians) => setState((s) => ({ ...s, studentGuardians }))
       );
       sub<GatePassRequest>('gatePassRequests', collection(db, 'gatePassRequests'), (gatePasses) =>
-        setState((s) => ({ ...s, gatePasses, loading: false }))
+        setState((s) => ({ ...s, gatePasses: sortPassesNewestFirst(gatePasses), loading: false }))
       );
       sub<GatePassApproval>(
         'gatePassApprovals',
@@ -187,7 +199,8 @@ export function useCampusData(appUser: AppUser | null): CampusDataState {
       sub<GatePassRequest>(
         'gatePassRequests',
         query(collection(db, 'gatePassRequests'), where('studentUid', '==', uid)),
-        (gatePasses) => setState((s) => ({ ...s, gatePasses, loading: false }))
+        (gatePasses) =>
+          setState((s) => ({ ...s, gatePasses: sortPassesNewestFirst(gatePasses), loading: false }))
       );
       sub<GatePassApproval>(
         'gatePassApprovals',
@@ -223,7 +236,13 @@ export function useCampusData(appUser: AppUser | null): CampusDataState {
       sub<GatePassRequest>(
         'gatePassRequests',
         query(collection(db, 'gatePassRequests'), where('guardianEmail', '==', email)),
-        (gatePasses) => setState((s) => ({ ...s, gatePasses, loading: false }))
+        (gatePasses) =>
+          setState((s) => ({ ...s, gatePasses: sortPassesNewestFirst(gatePasses), loading: false }))
+      );
+      sub<GatePassApproval>(
+        'gatePassApprovals',
+        query(collection(db, 'gatePassApprovals'), where('guardianEmail', '==', email)),
+        (approvals) => setState((s) => ({ ...s, approvals }))
       );
       sub<AppNotification>(
         'notifications',
@@ -237,7 +256,8 @@ export function useCampusData(appUser: AppUser | null): CampusDataState {
           collection(db, 'gatePassRequests'),
           where('status', 'in', ['approved_qr_ready', 'exited', 'completed'])
         ),
-        (gatePasses) => setState((s) => ({ ...s, gatePasses, loading: false }))
+        (gatePasses) =>
+          setState((s) => ({ ...s, gatePasses: sortPassesNewestFirst(gatePasses), loading: false }))
       );
       sub<GateMovement>('gateMovements', collection(db, 'gateMovements'), (movements) =>
         setState((s) => ({ ...s, movements }))

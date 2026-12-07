@@ -291,12 +291,14 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         );
         if (!linkSnap.empty) {
           for (const d of linkSnap.docs) {
-            await setDoc(d.ref, { studentUid: uid }, { merge: true });
+            if (d.data().studentUid !== uid) {
+              await setDoc(d.ref, { studentUid: uid }, { merge: true });
+            }
           }
         } else {
           const seededLinkRef = doc(db, 'studentGuardians', `link_${invitation.studentId}`);
           const seededSnap = await getDoc(seededLinkRef);
-          if (seededSnap.exists()) {
+          if (seededSnap.exists() && seededSnap.data().studentUid !== uid) {
             await setDoc(seededLinkRef, { studentUid: uid }, { merge: true });
           }
         }
@@ -305,7 +307,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           query(collection(db, 'studentGuardians'), where('guardianEmail', '==', email))
         );
         for (const d of linkSnap.docs) {
-          await setDoc(d.ref, { guardianUid: uid }, { merge: true });
+          if (d.data().guardianUid !== uid) {
+            await setDoc(d.ref, { guardianUid: uid }, { merge: true });
+          }
         }
       }
 

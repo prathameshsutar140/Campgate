@@ -609,6 +609,7 @@ export async function processSequentialDecision(params: {
       id: approvalRef.id,
       passId,
       studentUid,
+      guardianEmail: guardianEmail ? guardianEmail.toLowerCase() : null,
       stage: actorRole,
       decision,
       actorUid: effectiveActorUid,

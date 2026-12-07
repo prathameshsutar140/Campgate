@@ -163,4 +163,11 @@ describe('Firestore Security Rules Hardening Verification', () => {
     expect(rulesText).toMatch(/match \/auditLogs\/\{logId\}[\s\S]*allow update, delete: if false;/);
     expect(rulesText).toMatch(/match \/gateMovements\/\{movementId\}[\s\S]*allow update, delete: if false;/);
   });
+
+  it('allows verified guardians to confirm linked passes and read pass approvals', () => {
+    expect(rulesText).toContain('isGuardianForPass(existing())');
+    expect(rulesText).toMatch(
+      /match \/gatePassApprovals\/\{approvalId\}[\s\S]*matchesAuthEmail\(existing\(\)\.guardianEmail\)/
+    );
+  });
 });

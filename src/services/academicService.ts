@@ -1,10 +1,13 @@
 import {
   collection,
   doc,
+  getDoc,
   getDocs,
   query,
   serverTimestamp,
+  setDoc,
   Timestamp,
+  updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
@@ -287,28 +290,35 @@ export async function markClassAttendance(params: {
   const recordId = `att_${params.date}_${params.studentId}`;
   const ref = doc(db, 'attendanceRecords', recordId);
   const now = serverTimestamp();
-  const batch = writeBatch(db);
-
-  batch.set(ref, {
-    id: recordId,
-    studentId: params.studentId,
-    studentUid: params.studentUid || null,
-    studentName: params.studentName,
-    rollNumber: params.rollNumber,
-    branchCode: BRANCH_CODE,
-    semesterNumber: params.semesterNumber,
-    divisionName: params.divisionName,
-    academicYearId: params.academicYearId,
-    date: params.date,
-    status: params.status,
-    markedByUid: params.actorUid,
-    remarks: params.remarks || null,
-    createdAt: now,
-    updatedAt: now,
-  });
 
   try {
-    await batch.commit();
+    const existingSnap = await getDoc(ref);
+    if (existingSnap.exists()) {
+      await updateDoc(ref, {
+        status: params.status,
+        remarks: params.remarks || null,
+        markedByUid: params.actorUid,
+        updatedAt: now,
+      });
+    } else {
+      await setDoc(ref, {
+        id: recordId,
+        studentId: params.studentId,
+        studentUid: params.studentUid || null,
+        studentName: params.studentName,
+        rollNumber: params.rollNumber,
+        branchCode: BRANCH_CODE,
+        semesterNumber: params.semesterNumber,
+        divisionName: params.divisionName,
+        academicYearId: params.academicYearId,
+        date: params.date,
+        status: params.status,
+        markedByUid: params.actorUid,
+        remarks: params.remarks || null,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `attendanceRecords/${recordId}`);
   }

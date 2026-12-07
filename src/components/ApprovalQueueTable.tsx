@@ -57,6 +57,11 @@ export const ApprovalQueueTable: React.FC<ApprovalQueueTableProps> = ({
   const [busyId, setBusyId] = useState<string | null>(null);
   const [message, setMessage] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
+  const liveTimelinePass = timelinePass
+    ? passes.find((p) => p.id === timelinePass.id) || timelinePass
+    : null;
+  const liveQrPass = qrPass ? passes.find((p) => p.id === qrPass.id) || qrPass : null;
+
   const handleApprove = async (pass: GatePassRequest) => {
     if (!decisionStage) return;
     setBusyId(pass.id);
@@ -295,20 +300,20 @@ export const ApprovalQueueTable: React.FC<ApprovalQueueTableProps> = ({
         )}
       </div>
 
-      {timelinePass && (
+      {liveTimelinePass && (
         <PassTimelineModal
-          pass={timelinePass}
+          pass={liveTimelinePass}
           approvals={approvals}
           onClose={() => setTimelinePass(null)}
         />
       )}
 
-      {qrPass && (
+      {liveQrPass && (
         <QrPassModal
-          pass={qrPass}
+          pass={liveQrPass}
           studentUid={actorUid}
           studentEmail={actorEmail}
-          canRotate={actorRole === 'student' && qrPass.status === 'approved_qr_ready'}
+          canRotate={actorRole === 'student' && liveQrPass.status === 'approved_qr_ready'}
           onClose={() => setQrPass(null)}
         />
       )}
