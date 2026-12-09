@@ -135,7 +135,7 @@ export const StudentPortalPanel: React.FC<StudentPortalPanelProps> = ({
         <div className="rounded-xl border border-emerald-200 dark:border-emerald-800 bg-emerald-50/70 dark:bg-emerald-950/30 p-5 flex flex-wrap items-center justify-between gap-4">
           <div>
             <p className="text-xs font-mono text-emerald-800 dark:text-emerald-300">
-              {activePass.passNumber} · Approved by Teacher, HOD &amp; Parent
+              {activePass.passNumber} · Approved by Class Teacher &amp; HOD
             </p>
             <h3 className="text-base font-semibold text-emerald-950 dark:text-emerald-100 mt-0.5">
               {activePass.status === 'exited'

@@ -311,7 +311,7 @@ export async function processSequentialDecision(params: {
   actorUid: string;
   actorName: string;
   actorEmail: string;
-  actorRole: 'class_teacher' | 'hod' | 'guardian';
+  actorRole: 'class_teacher' | 'hod';
   qrExpiryMinutes?: number;
 }): Promise<{ qrPayload?: string; tokenId?: string }> {
   const {
@@ -348,11 +348,11 @@ export async function processSequentialDecision(params: {
   const passRef = doc(db, 'gatePassRequests', passId);
   const approvalRef = doc(collection(db, 'gatePassApprovals'));
 
-  // Pre-generate opaque QR token & hash if Guardian approves
+  // Pre-generate opaque QR token & hash if HOD approves
   let generatedRawToken = '';
   let generatedHash = '';
   let generatedTokenId = '';
-  if (actorRole === 'guardian' && decision === 'approved') {
+  if (actorRole === 'hod' && decision === 'approved') {
     generatedRawToken = generateOpaqueTokenHex(32);
     generatedHash = await sha256Hex(generatedRawToken);
     generatedTokenId = doc(collection(db, 'gatePassTokens')).id;
@@ -365,7 +365,6 @@ export async function processSequentialDecision(params: {
   let studentUid = '';
   let studentName = '';
   let guardianEmail = '';
-  let guardianUid: string | null = null;
   let resolvedActorNameForApproval = 'CampusGate User';
   let debugPassStatus = 'unknown';
   let debugPassStage = 'unknown';
@@ -376,8 +375,6 @@ export async function processSequentialDecision(params: {
   let debugSemType = 'unknown';
   let debugVerType = 'unknown';
   let debugTxStep = 'read_pass';
-  let debugGuardianMatch = 'n/a';
-  let debugHasGuardianUid = 'n/a';
   let debugExtraPassMeta = '';
 
   const actorRef = doc(db, 'users', effectiveActorUid);
@@ -432,7 +429,6 @@ export async function processSequentialDecision(params: {
       studentUid = pass.studentUid;
       studentName = pass.studentName;
       guardianEmail = pass.guardianEmail;
-      guardianUid = pass.guardianUid || null;
       approvedPassStudentId = pass.studentId;
       approvedPassStudentUid = pass.studentUid;
       debugPassStatus = pass.status;
@@ -500,15 +496,22 @@ export async function processSequentialDecision(params: {
           });
         }
       } else if (actorRole === 'hod') {
-        if (pass.status !== 'pending_hod' || pass.currentStage !== 'hod') {
+        const isAwaitingHod =
+          (pass.status === 'pending_hod' && pass.currentStage === 'hod') ||
+          (pass.status === 'pending_guardian' && pass.currentStage === 'guardian');
+        if (!isAwaitingHod) {
           throw new Error('Pass is no longer awaiting HOD decision.');
         }
         if (decision === 'approved') {
+          if (!/^[a-f0-9]{64}$/.test(generatedHash) || !generatedTokenId) {
+            throw new Error('Failed to generate valid cryptographic QR token hash.');
+          }
           debugTxStep = 'update_pass';
           tx.update(passRef, {
-            status: 'pending_guardian',
-            currentStage: 'guardian',
+            status: 'approved_qr_ready',
+            currentStage: 'qr_active',
             hodUid: effectiveActorUid,
+            qrTokenId: generatedTokenId,
             version: pass.version + 1,
             lastActionByUid: effectiveActorUid,
             updatedAt: now,
@@ -526,60 +529,19 @@ export async function processSequentialDecision(params: {
             updatedAt: now,
           });
         }
-      } else if (actorRole === 'guardian') {
-        if (pass.status !== 'pending_guardian' || pass.currentStage !== 'guardian') {
-          throw new Error('Pass is no longer awaiting Parent/Guardian confirmation.');
-        }
-        const uidMatches = Boolean(pass.guardianUid && pass.guardianUid === effectiveActorUid);
-        const emailMatches =
-          typeof pass.guardianEmail === 'string' &&
-          pass.guardianEmail.trim().toLowerCase() === effectiveActorEmail.trim().toLowerCase();
-        debugHasGuardianUid = String(Boolean(pass.guardianUid));
-        debugGuardianMatch = `${uidMatches ? 'uid' : ''}${uidMatches && emailMatches ? '+' : ''}${emailMatches ? 'email' : ''}` || 'none';
-        if (!uidMatches && !emailMatches) {
-          throw new Error('Only the linked Parent/Guardian can confirm this request.');
-        }
-
-        if (decision === 'approved') {
-          if (!/^[a-f0-9]{64}$/.test(generatedHash) || !generatedTokenId) {
-            throw new Error('Failed to generate valid cryptographic QR token hash.');
-          }
-          debugTxStep = 'update_pass';
-          tx.update(passRef, {
-            status: 'approved_qr_ready',
-            currentStage: 'qr_active',
-            guardianUid: effectiveActorUid,
-            qrTokenId: generatedTokenId,
-            version: pass.version + 1,
-            lastActionByUid: effectiveActorUid,
-            updatedAt: now,
-          });
-        } else {
-          debugTxStep = 'update_pass';
-          tx.update(passRef, {
-            status: 'rejected',
-            currentStage: 'closed',
-            guardianUid: effectiveActorUid,
-            rejectedByRole: 'guardian',
-            rejectionReason: remarks!.trim(),
-            version: pass.version + 1,
-            lastActionByUid: effectiveActorUid,
-            updatedAt: now,
-          });
-        }
       }
     });
   } catch (error) {
     if (error instanceof Error && error.message.includes('Missing or insufficient permissions')) {
       const diagError = new Error(
-        `${error.message} [txStep=${debugTxStep}, actorRole=${actorRole}, decision=${decision}, remarksLen=${remarks ? remarks.trim().length : 0}, userRole=${debugUserRole}, userStatus=${debugUserStatus}, passStatus=${debugPassStatus}, passStage=${debugPassStage}, authMatch=${actorUid === effectiveActorUid}, emailVerified=${String(currentUser.emailVerified)}, passVersion=${String(debugPassVersion)}, expectedVersion=${String(expectedVersion)}, semType=${debugSemType}, verType=${debugVerType}, guardianMatch=${debugGuardianMatch}, hasGuardianUid=${debugHasGuardianUid}, passGuardianEmail=${guardianEmail}, actorEmail=${effectiveActorEmail}, qrTokenId=${generatedTokenId}, schemaIssues=${debugSchemaIssues}, ${debugExtraPassMeta}]`
+        `${error.message} [txStep=${debugTxStep}, actorRole=${actorRole}, decision=${decision}, remarksLen=${remarks ? remarks.trim().length : 0}, userRole=${debugUserRole}, userStatus=${debugUserStatus}, passStatus=${debugPassStatus}, passStage=${debugPassStage}, authMatch=${actorUid === effectiveActorUid}, emailVerified=${String(currentUser.emailVerified)}, passVersion=${String(debugPassVersion)}, expectedVersion=${String(expectedVersion)}, semType=${debugSemType}, verType=${debugVerType}, actorEmail=${effectiveActorEmail}, qrTokenId=${generatedTokenId}, schemaIssues=${debugSchemaIssues}, ${debugExtraPassMeta}]`
       );
       handleFirestoreError(diagError, OperationType.UPDATE, `gatePassRequests/${passId}`);
     }
     throw error;
   }
 
-  if (actorRole === 'guardian' && decision === 'approved') {
+  if (actorRole === 'hod' && decision === 'approved') {
     const tokenRef = doc(db, 'gatePassTokens', generatedTokenId);
     const tokenNow = serverTimestamp();
     try {
@@ -604,7 +566,7 @@ export async function processSequentialDecision(params: {
     } catch (error) {
       if (error instanceof Error && error.message.includes('Missing or insufficient permissions')) {
         const diagError = new Error(
-          `${error.message} [txStep=set_token, actorRole=${actorRole}, decision=${decision}, userRole=${debugUserRole}, userStatus=${debugUserStatus}, authMatch=${actorUid === effectiveActorUid}, emailVerified=${String(currentUser.emailVerified)}, guardianMatch=${debugGuardianMatch}, hasGuardianUid=${debugHasGuardianUid}]`
+          `${error.message} [txStep=set_token, actorRole=${actorRole}, decision=${decision}, userRole=${debugUserRole}, userStatus=${debugUserStatus}, authMatch=${actorUid === effectiveActorUid}, emailVerified=${String(currentUser.emailVerified)}]`
         );
         handleFirestoreError(diagError, OperationType.CREATE, `gatePassTokens/${generatedTokenId}`);
       }
@@ -635,7 +597,7 @@ export async function processSequentialDecision(params: {
   }
 
   let qrPayload: string | undefined;
-  if (actorRole === 'guardian' && decision === 'approved' && generatedTokenId) {
+  if (actorRole === 'hod' && decision === 'approved' && generatedTokenId) {
     qrPayload = formatQrPayload(generatedTokenId, generatedRawToken);
     saveEphemeralQrSecret(passId, qrPayload);
   }
@@ -667,35 +629,13 @@ export async function processSequentialDecision(params: {
       recipientUid: studentUid,
       recipientRole: 'student',
       passId,
-      eventType: decision === 'approved' ? 'hod_approved' : 'hod_rejected',
-      title: decision === 'approved' ? 'HOD Approved' : 'Rejected by HOD',
+      eventType: decision === 'approved' ? 'qr_generated' : 'hod_rejected',
+      title:
+        decision === 'approved' ? 'HOD Approved — QR Pass Activated' : 'Rejected by HOD',
       body:
         decision === 'approved'
-          ? 'Awaiting Parent/Guardian confirmation.'
+          ? 'Class Teacher & HOD approvals complete. Open your Student Dashboard to activate/present your QR pass.'
           : remarks || 'Rejected by HOD.',
-    });
-    if (decision === 'approved') {
-      await dispatchAppNotification({
-        recipientUid: guardianUid,
-        recipientEmail: guardianEmail,
-        recipientRole: 'guardian',
-        passId,
-        eventType: 'hod_approved',
-        title: `Parent Confirmation Required: ${studentName}`,
-        body: 'Class Teacher & HOD approved. Confirm to issue QR Gate Pass.',
-      });
-    }
-  } else if (actorRole === 'guardian') {
-    await dispatchAppNotification({
-      recipientUid: studentUid,
-      recipientRole: 'student',
-      passId,
-      eventType: decision === 'approved' ? 'qr_generated' : 'guardian_rejected',
-      title: decision === 'approved' ? 'QR Gate Pass Activated' : 'Declined by Parent/Guardian',
-      body:
-        decision === 'approved'
-          ? 'All approvals complete. Open your Student Dashboard to activate/present your QR pass.'
-          : remarks || 'Parent/Guardian declined the request.',
     });
   }
 
@@ -806,8 +746,6 @@ export async function revokeActiveGatePass(params: {
 }): Promise<void> {
   const passRef = doc(db, 'gatePassRequests', params.passId);
   let studentUid = '';
-  let guardianEmail = '';
-  let guardianUid: string | null = null;
   let debugPassStatus = 'unknown';
   let debugUserRole = 'unknown';
   let debugUserStatus = 'unknown';
@@ -835,8 +773,6 @@ export async function revokeActiveGatePass(params: {
       if (!passSnap.exists()) throw new Error('Gate pass not found.');
       const pass = passSnap.data() as GatePassRequest;
       studentUid = pass.studentUid;
-      guardianEmail = pass.guardianEmail;
-      guardianUid = pass.guardianUid || null;
       debugPassStatus = pass.status;
 
       if (pass.version !== params.expectedVersion) {
@@ -895,16 +831,6 @@ export async function revokeActiveGatePass(params: {
     passId: params.passId,
     eventType: 'pass_revoked',
     title: 'Gate Pass Revoked',
-    body: params.reason,
-  });
-
-  await dispatchAppNotification({
-    recipientUid: guardianUid,
-    recipientEmail: guardianEmail,
-    recipientRole: 'guardian',
-    passId: params.passId,
-    eventType: 'pass_revoked',
-    title: 'Student Gate Pass Revoked',
     body: params.reason,
   });
 
@@ -1005,8 +931,6 @@ export async function verifyAndRecordGateScan(params: {
     rollNumber?: string;
     passNumber?: string;
     isLateReturn?: boolean;
-    guardianUid?: string | null;
-    guardianEmail?: string;
     passId?: string;
     studentUid?: string;
     actionTaken?: 'exit' | 'return';
@@ -1205,8 +1129,6 @@ export async function verifyAndRecordGateScan(params: {
           studentName: pass.studentName,
           rollNumber: pass.rollNumber,
           passNumber: pass.passNumber,
-          guardianUid: pass.guardianUid || null,
-          guardianEmail: pass.guardianEmail,
           passId: pass.id,
           studentUid: pass.studentUid,
           actionTaken: 'exit',
@@ -1287,8 +1209,6 @@ export async function verifyAndRecordGateScan(params: {
           rollNumber: pass.rollNumber,
           passNumber: pass.passNumber,
           isLateReturn,
-          guardianUid: pass.guardianUid || null,
-          guardianEmail: pass.guardianEmail,
           passId: pass.id,
           studentUid: pass.studentUid,
           actionTaken: 'return',
@@ -1304,22 +1224,6 @@ export async function verifyAndRecordGateScan(params: {
 
   if (outcome.ok && outcome.passId && outcome.actionTaken) {
     const isExit = outcome.actionTaken === 'exit';
-    await dispatchAppNotification({
-      recipientUid: outcome.guardianUid,
-      recipientEmail: outcome.guardianEmail,
-      recipientRole: 'guardian',
-      passId: outcome.passId,
-      eventType: isExit ? 'exit_confirmed' : 'return_confirmed',
-      title: isExit
-        ? `Campus Exit Alert: ${outcome.studentName}`
-        : `Campus Return Alert: ${outcome.studentName}`,
-      body: isExit
-        ? `${outcome.studentName} (${outcome.rollNumber}) exited SES Polytechnic College gate.`
-        : `${outcome.studentName} (${outcome.rollNumber}) returned to campus${
-            outcome.isLateReturn ? ' (late return recorded)' : ''
-          }.`,
-    });
-
     await dispatchAppNotification({
       recipientUid: outcome.studentUid,
       recipientRole: 'student',

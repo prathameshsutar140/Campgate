@@ -80,7 +80,7 @@ export const StudentGuardianManager: React.FC<StudentGuardianManagerProps> = ({
       const res = await createStudentAndInvitation(values, actorUid, actorRole, actorEmail);
       setFeedback({
         type: 'ok',
-        text: `Student ${values.rollNumber} created & activation invitations issued (Student Invite: ${res.studentInviteId}, Guardian Invite: ${res.guardianInviteId}).`,
+        text: `Student ${values.rollNumber} created & activation invitation issued (Student Invite: ${res.studentInviteId}).`,
       });
       reset({
         semesterNumber: values.semesterNumber,

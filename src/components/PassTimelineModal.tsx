@@ -20,26 +20,29 @@ export const PassTimelineModal: React.FC<PassTimelineModalProps> = ({
 
   const teacherDecision = passApprovals.find((a) => a.stage === 'class_teacher');
   const hodDecision = passApprovals.find((a) => a.stage === 'hod');
-  const guardianDecision = passApprovals.find((a) => a.stage === 'guardian');
 
   const stageOrderReached = (() => {
     switch (pass.status) {
       case 'pending_teacher':
         return 1;
       case 'pending_hod':
-        return 2;
       case 'pending_guardian':
-        return 3;
+        return 2;
       case 'approved_qr_ready':
       case 'exited':
       case 'completed':
       case 'revoked':
       case 'expired':
-        return 4;
+        return 3;
       case 'rejected':
         if (pass.rejectedByRole === 'class_teacher' || teacherDecision?.decision === 'rejected') return 1;
-        if (pass.rejectedByRole === 'hod' || hodDecision?.decision === 'rejected') return 2;
-        if (pass.rejectedByRole === 'guardian' || guardianDecision?.decision === 'rejected') return 3;
+        if (
+          pass.rejectedByRole === 'hod' ||
+          pass.rejectedByRole === 'guardian' ||
+          hodDecision?.decision === 'rejected'
+        ) {
+          return 2;
+        }
         if (hodDecision?.decision === 'approved') return 3;
         if (teacherDecision?.decision === 'approved' || pass.hodUid) return 2;
         return 1;
@@ -52,7 +55,7 @@ export const PassTimelineModal: React.FC<PassTimelineModalProps> = ({
     teacherDecision?.decision === 'rejected' ||
     (pass.status === 'rejected' &&
       (pass.rejectedByRole === 'class_teacher' ||
-        (!pass.rejectedByRole && !hodDecision && !guardianDecision && stageOrderReached === 1)));
+        (!pass.rejectedByRole && !hodDecision && stageOrderReached === 1)));
   const teacherDone =
     teacherDecision?.decision === 'approved' ||
     (!teacherRejected && stageOrderReached >= 2);
@@ -61,19 +64,11 @@ export const PassTimelineModal: React.FC<PassTimelineModalProps> = ({
     hodDecision?.decision === 'rejected' ||
     (pass.status === 'rejected' &&
       (pass.rejectedByRole === 'hod' ||
-        (!pass.rejectedByRole && !guardianDecision && stageOrderReached === 2)));
+        pass.rejectedByRole === 'guardian' ||
+        (!pass.rejectedByRole && stageOrderReached === 2)));
   const hodDone =
     hodDecision?.decision === 'approved' ||
     (!hodRejected && !teacherRejected && stageOrderReached >= 3);
-
-  const guardianRejected =
-    guardianDecision?.decision === 'rejected' ||
-    (pass.status === 'rejected' &&
-      (pass.rejectedByRole === 'guardian' ||
-        (!pass.rejectedByRole && stageOrderReached === 3)));
-  const guardianDone =
-    guardianDecision?.decision === 'approved' ||
-    (!guardianRejected && !hodRejected && !teacherRejected && stageOrderReached >= 4);
 
   const steps = [
     {
@@ -123,7 +118,7 @@ export const PassTimelineModal: React.FC<PassTimelineModalProps> = ({
         ? ('rejected' as const)
         : hodDone
         ? ('done' as const)
-        : pass.status === 'pending_hod'
+        : pass.status === 'pending_hod' || pass.status === 'pending_guardian'
         ? ('current' as const)
         : ('pending' as const),
       detail: hodDecision?.remarks
@@ -133,39 +128,11 @@ export const PassTimelineModal: React.FC<PassTimelineModalProps> = ({
         : hodRejected && pass.rejectionReason
         ? pass.rejectionReason
         : hodDone
-        ? 'Forwarded to Parent / Guardian'
-        : '—',
-    },
-    {
-      title: '04. Parent / Guardian Confirmation',
-      subtitle: guardianDecision
-        ? `${guardianDecision.decision.toUpperCase()} by ${guardianDecision.actorName}`
-        : teacherRejected || hodRejected
-        ? 'Skipped (rejected at earlier stage)'
-        : guardianRejected
-        ? `REJECTED by Parent / Guardian (${pass.guardianEmail})`
-        : guardianDone
-        ? `CONFIRMED by Parent / Guardian (${pass.guardianEmail})`
-        : `Linked Guardian: ${pass.guardianEmail}`,
-      state: guardianRejected
-        ? ('rejected' as const)
-        : guardianDone
-        ? ('done' as const)
-        : pass.status === 'pending_guardian'
-        ? ('current' as const)
-        : ('pending' as const),
-      detail: guardianDecision?.remarks
-        ? `${guardianDecision.remarks} · ${formatTimestamp(guardianDecision.decidedAt)}`
-        : guardianDecision
-        ? formatTimestamp(guardianDecision.decidedAt)
-        : guardianRejected && pass.rejectionReason
-        ? pass.rejectionReason
-        : guardianDone
         ? 'Cryptographic QR Pass Authorized'
         : '—',
     },
     {
-      title: '05. Secure QR Issued & Gate Verification',
+      title: '04. Secure QR Issued & Gate Verification',
       subtitle:
         pass.status === 'completed'
           ? 'Exit & Return verified at campus gate'
@@ -181,7 +148,7 @@ export const PassTimelineModal: React.FC<PassTimelineModalProps> = ({
           ? pass.rejectedByRole === 'super_admin'
             ? `Rejected by Super Admin${pass.rejectionReason ? `: ${pass.rejectionReason}` : ''}`
             : 'Closed without QR generation'
-          : 'Issued only after all 3 approvals',
+          : 'Issued after Class Teacher & HOD approvals',
       state:
         pass.status === 'completed'
           ? ('done' as const)

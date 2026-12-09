@@ -13,21 +13,20 @@ import {
   createStudentSchema,
   validateCsvStudentRows,
 } from '../lib/validation';
-import { ROLE_LABELS } from '../types/campusgate';
+import { ACTIVE_ROLES } from '../types/campusgate';
 
 describe('CampusGate RBAC & Role Constraints', () => {
-  it('defines exactly six roles and excludes Principal', () => {
-    const roles = Object.keys(ROLE_LABELS);
-    expect(roles).toHaveLength(6);
-    expect(roles).toEqual([
+  it('defines five active roles and excludes Principal and Guardian', () => {
+    expect(ACTIVE_ROLES).toHaveLength(5);
+    expect(ACTIVE_ROLES).toEqual([
       'super_admin',
       'hod',
       'class_teacher',
       'student',
-      'guardian',
       'security_guard',
     ]);
-    expect(roles).not.toContain('principal');
+    expect(ACTIVE_ROLES).not.toContain('principal');
+    expect(ACTIVE_ROLES).not.toContain('guardian');
   });
 });
 
@@ -153,8 +152,7 @@ describe('Firestore Security Rules Hardening Verification', () => {
   it('enforces optimistic version locking, sequential stages, and return-after-exit', () => {
     expect(rulesText).toContain('incoming().version == existing().version + 1');
     expect(rulesText).toContain("existing().status == 'pending_teacher'");
-    expect(rulesText).toContain("existing().status == 'pending_hod'");
-    expect(rulesText).toContain("existing().status == 'pending_guardian'");
+    expect(rulesText).toContain("existing().status in ['pending_hod', 'pending_guardian']");
     expect(rulesText).toContain('existing().exitUsed == true');
     expect(rulesText).toContain('existing().returnUsed == false');
   });
@@ -164,10 +162,9 @@ describe('Firestore Security Rules Hardening Verification', () => {
     expect(rulesText).toMatch(/match \/gateMovements\/\{movementId\}[\s\S]*allow update, delete: if false;/);
   });
 
-  it('allows verified guardians to confirm linked passes and read pass approvals', () => {
-    expect(rulesText).toContain('isGuardianForPass(existing())');
-    expect(rulesText).toMatch(
-      /match \/gatePassApprovals\/\{approvalId\}[\s\S]*matchesAuthEmail\(existing\(\)\.guardianEmail\)/
-    );
+  it('authorizes HOD final QR approval without guardian workspace approval stage', () => {
+    expect(rulesText).toContain('canHodCreateTokenForPass(');
+    expect(rulesText).not.toContain('canGuardianUpdateGatePass');
+    expect(rulesText).not.toContain('isGuardianForPass');
   });
 });

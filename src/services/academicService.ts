@@ -19,7 +19,12 @@ import {
   type CreateStudentInput,
 } from '../lib/validation';
 import { generateOpaqueTokenHex, sha256Hex } from '../lib/crypto';
-import type { DivisionName, SemesterNumber, UserRole } from '../types/campusgate';
+import type {
+  ActiveUserRole,
+  DivisionName,
+  SemesterNumber,
+  UserRole,
+} from '../types/campusgate';
 import { recordAuditLog } from './auditService';
 
 export async function createStudentAndInvitation(
@@ -31,7 +36,6 @@ export async function createStudentAndInvitation(
   studentId: string;
   guardianId: string;
   studentInviteId: string;
-  guardianInviteId: string;
 }> {
   // Duplicate roll number check
   const dupSnap = await getDocs(
@@ -53,10 +57,8 @@ export async function createStudentAndInvitation(
   const guardianRef = doc(collection(db, 'guardians'));
   const linkRef = doc(collection(db, 'studentGuardians'));
   const stuInviteRef = doc(collection(db, 'invitations'));
-  const grdInviteRef = doc(collection(db, 'invitations'));
 
   const stuTokenHash = await sha256Hex(generateOpaqueTokenHex(24));
-  const grdTokenHash = await sha256Hex(generateOpaqueTokenHex(24));
 
   batch.set(guardianRef, {
     id: guardianRef.id,
@@ -124,22 +126,6 @@ export async function createStudentAndInvitation(
     updatedAt: now,
   });
 
-  batch.set(grdInviteRef, {
-    id: grdInviteRef.id,
-    email: input.guardianEmail.toLowerCase(),
-    role: 'guardian',
-    fullName: input.guardianName,
-    phone: input.guardianPhone,
-    studentId: studentRef.id,
-    guardianId: guardianRef.id,
-    tokenHash: grdTokenHash,
-    status: 'pending',
-    issuedByUid: actorUid,
-    expiresAt,
-    createdAt: now,
-    updatedAt: now,
-  });
-
   try {
     await batch.commit();
     await recordAuditLog({
@@ -149,14 +135,13 @@ export async function createStudentAndInvitation(
       action: 'CREATE_STUDENT_WITH_INVITATION',
       targetCollection: 'students',
       targetId: studentRef.id,
-      details: `Created student ${input.rollNumber} (Sem ${input.semesterNumber} Div ${input.divisionName}) and linked guardian ${input.guardianEmail}.`,
+      details: `Created student ${input.rollNumber} (Sem ${input.semesterNumber} Div ${input.divisionName}) with guardian contact ${input.guardianEmail}.`,
       severity: 'info',
     });
     return {
       studentId: studentRef.id,
       guardianId: guardianRef.id,
       studentInviteId: stuInviteRef.id,
-      guardianInviteId: grdInviteRef.id,
     };
   } catch (error) {
     handleFirestoreError(error, OperationType.WRITE, `students/${studentRef.id}`);
@@ -181,7 +166,7 @@ export async function issueStaffOrRoleInvitation(params: {
   email: string;
   fullName: string;
   phone?: string;
-  role: Exclude<UserRole, 'super_admin'>;
+  role: Exclude<ActiveUserRole, 'super_admin'>;
   actorUid: string;
   actorEmail: string;
 }): Promise<string> {

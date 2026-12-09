@@ -83,14 +83,14 @@ export const AuthPortal: React.FC = () => {
               Verified Digital Gate Passes for Computer Technology
             </h1>
             <p className="text-sm text-slate-200 max-w-lg leading-relaxed">
-              Sequential multi-stage approval from Class Teacher, HOD, and registered Parent/Guardian before cryptographic QR pass issuance and live Security Guard verification.
+              Sequential approval from Class Teacher and HOD before cryptographic QR pass issuance and live Security Guard verification.
             </p>
             <div className="pt-2 flex flex-wrap gap-x-6 gap-y-2 text-xs text-slate-300 font-mono tabular-nums">
               <span>Semesters 1–6</span>
               <span>·</span>
               <span>Divisions A &amp; B</span>
               <span>·</span>
-              <span>6 Verified Roles</span>
+              <span>5 Verified Roles</span>
             </div>
           </div>
         </section>
@@ -174,7 +174,7 @@ export const AuthPortal: React.FC = () => {
                   Sign in to CampusGate
                 </h2>
                 <p className="text-sm text-slate-500 dark:text-slate-400 mt-1">
-                  Authorized students, parents, faculty, and gate security only.
+                  Authorized students, faculty, and gate security only.
                 </p>
               </div>
 

@@ -77,7 +77,7 @@ export function useCampusData(appUser: AppUser | null): CampusDataState {
   });
 
   useEffect(() => {
-    if (!appUser) {
+    if (!appUser || appUser.role === 'guardian') {
       setState({ loading: false, ...EMPTY_CAMPUS_DATA });
       return;
     }
@@ -225,28 +225,6 @@ export function useCampusData(appUser: AppUser | null): CampusDataState {
       sub<AppNotification>(
         'notifications',
         query(collection(db, 'notifications'), where('recipientUid', '==', uid)),
-        (notifications) => setState((s) => ({ ...s, notifications }))
-      );
-    } else if (role === 'guardian') {
-      sub<StudentGuardianLink>(
-        'studentGuardians',
-        query(collection(db, 'studentGuardians'), where('guardianEmail', '==', email)),
-        (studentGuardians) => setState((s) => ({ ...s, studentGuardians }))
-      );
-      sub<GatePassRequest>(
-        'gatePassRequests',
-        query(collection(db, 'gatePassRequests'), where('guardianEmail', '==', email)),
-        (gatePasses) =>
-          setState((s) => ({ ...s, gatePasses: sortPassesNewestFirst(gatePasses), loading: false }))
-      );
-      sub<GatePassApproval>(
-        'gatePassApprovals',
-        query(collection(db, 'gatePassApprovals'), where('guardianEmail', '==', email)),
-        (approvals) => setState((s) => ({ ...s, approvals }))
-      );
-      sub<AppNotification>(
-        'notifications',
-        query(collection(db, 'notifications'), where('recipientEmail', '==', email)),
         (notifications) => setState((s) => ({ ...s, notifications }))
       );
     } else if (role === 'security_guard') {

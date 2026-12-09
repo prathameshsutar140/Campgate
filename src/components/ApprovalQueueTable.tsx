@@ -32,7 +32,7 @@ interface ApprovalQueueTableProps {
   actorName: string;
   actorEmail: string;
   actorRole: UserRole;
-  decisionStage?: 'class_teacher' | 'hod' | 'guardian';
+  decisionStage?: 'class_teacher' | 'hod';
   qrExpiryMinutes?: number;
   allowRevoke?: boolean;
 }
@@ -80,9 +80,9 @@ export const ApprovalQueueTable: React.FC<ApprovalQueueTableProps> = ({
       setMessage({
         type: 'ok',
         text:
-          decisionStage === 'guardian' && res.tokenId
-            ? `Confirmed ${pass.passNumber}. Cryptographic QR pass generated (${res.tokenId}).`
-            : `Approved ${pass.passNumber} and forwarded to next stage.`,
+          decisionStage === 'hod' && res.tokenId
+            ? `Approved ${pass.passNumber}. Cryptographic QR pass generated (${res.tokenId}).`
+            : `Approved ${pass.passNumber} and forwarded to HOD.`,
       });
     } catch (err) {
       setMessage({
@@ -198,8 +198,8 @@ export const ApprovalQueueTable: React.FC<ApprovalQueueTableProps> = ({
                 {passes.map((pass) => {
                   const canActOnStage =
                     (decisionStage === 'class_teacher' && pass.status === 'pending_teacher') ||
-                    (decisionStage === 'hod' && pass.status === 'pending_hod') ||
-                    (decisionStage === 'guardian' && pass.status === 'pending_guardian');
+                    (decisionStage === 'hod' &&
+                      (pass.status === 'pending_hod' || pass.status === 'pending_guardian'));
                   const isBusy = busyId === pass.id;
 
                   return (
@@ -259,7 +259,7 @@ export const ApprovalQueueTable: React.FC<ApprovalQueueTableProps> = ({
                               className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-500 disabled:opacity-50 min-h-[36px]"
                             >
                               <Check className="w-3.5 h-3.5" />
-                              {decisionStage === 'guardian' ? 'Confirm' : 'Approve'}
+                              Approve
                             </button>
                             <button
                               type="button"

@@ -81,7 +81,7 @@
     },
     "User": {
       "title": "User",
-      "description": "Authenticated user profile with strict 6-role RBAC",
+      "description": "Authenticated user profile with strict 5-role RBAC (guardian workspace removed)",
       "type": "object",
       "properties": {
         "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },

@@ -1,19 +1,28 @@
 import type { Timestamp } from 'firebase/firestore';
 
-export type UserRole =
+export type ActiveUserRole =
   | 'super_admin'
   | 'hod'
   | 'class_teacher'
   | 'student'
-  | 'guardian'
   | 'security_guard';
+
+export const ACTIVE_ROLES: ActiveUserRole[] = [
+  'super_admin',
+  'hod',
+  'class_teacher',
+  'student',
+  'security_guard',
+];
+
+export type UserRole = ActiveUserRole | 'guardian';
 
 export const ROLE_LABELS: Record<UserRole, string> = {
   super_admin: 'Super Admin',
   hod: 'HOD (Computer Tech)',
   class_teacher: 'Class Teacher',
   student: 'Student',
-  guardian: 'Parent / Guardian',
+  guardian: 'Parent / Guardian (Removed)',
   security_guard: 'Security Guard',
 };
 

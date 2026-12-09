@@ -9,7 +9,6 @@ import {
   Moon,
   QrCode,
   Settings,
-  Shield,
   Sun,
   Users,
 } from 'lucide-react';
@@ -61,10 +60,7 @@ function getNavForRole(role: UserRole): NavItem[] {
         { to: '/notifications', label: 'Alerts', Icon: Bell },
       ];
     case 'guardian':
-      return [
-        { to: '/guardian', label: 'Confirmations', Icon: Shield },
-        { to: '/notifications', label: 'Alerts', Icon: Bell },
-      ];
+      return [{ to: '/notifications', label: 'Alerts', Icon: Bell }];
     case 'security_guard':
       return [
         { to: '/guard', label: 'QR Scanner', Icon: QrCode },
@@ -84,7 +80,7 @@ function getDefaultRoute(role: UserRole): string {
     case 'student':
       return '/student';
     case 'guardian':
-      return '/guardian';
+      return '/notifications';
     case 'security_guard':
       return '/guard';
   }
@@ -142,8 +138,9 @@ export const DashboardShell: React.FC = () => {
     return !p.assignedTeacherUid || p.assignedTeacherUid === appUser.uid;
   });
 
-  const hodQueue = data.gatePasses.filter((p) => p.status === 'pending_hod');
-  const guardianPendingQueue = data.gatePasses.filter((p) => p.status === 'pending_guardian');
+  const hodQueue = data.gatePasses.filter(
+    (p) => p.status === 'pending_hod' || p.status === 'pending_guardian'
+  );
 
   return (
     <div className="min-h-screen bg-slate-50 dark:bg-slate-950 text-slate-900 dark:text-slate-100 flex flex-col">
@@ -358,56 +355,6 @@ export const DashboardShell: React.FC = () => {
                   attendance={data.attendance}
                   settings={data.systemSettings}
                 />
-              }
-            />
-          )}
-
-          {appUser.role === 'guardian' && (
-            <Route
-              path="/guardian"
-              element={
-                <div className="space-y-6">
-                  <div className="rounded-xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 p-5 space-y-2">
-                    <h2 className="text-base font-semibold text-slate-900 dark:text-white">
-                      Linked Student Wards ({data.studentGuardians.length})
-                    </h2>
-                    {data.studentGuardians.length === 0 ? (
-                      <p className="text-sm text-slate-500">
-                        No students linked to {appUser.email} yet.
-                      </p>
-                    ) : (
-                      <div className="flex flex-wrap gap-4 text-xs text-slate-600 dark:text-slate-300">
-                        {data.studentGuardians.map((link) => (
-                          <span key={link.id} className="font-mono">
-                            Student ID: {link.studentId} ({link.relation})
-                          </span>
-                        ))}
-                      </div>
-                    )}
-                  </div>
-
-                  <ApprovalQueueTable
-                    title="Pending Parent / Guardian Confirmations"
-                    passes={guardianPendingQueue}
-                    approvals={data.approvals}
-                    actorUid={appUser.uid}
-                    actorName={appUser.fullName}
-                    actorEmail={appUser.email}
-                    actorRole="guardian"
-                    decisionStage="guardian"
-                    qrExpiryMinutes={data.systemSettings?.qrExpiryMinutes}
-                  />
-
-                  <ApprovalQueueTable
-                    title="Ward Gate Pass History"
-                    passes={data.gatePasses}
-                    approvals={data.approvals}
-                    actorUid={appUser.uid}
-                    actorName={appUser.fullName}
-                    actorEmail={appUser.email}
-                    actorRole="guardian"
-                  />
-                </div>
               }
             />
           )}

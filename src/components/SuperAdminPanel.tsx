@@ -12,7 +12,9 @@ import {
   systemSettingsSchema,
 } from '../lib/validation';
 import {
+  ACTIVE_ROLES,
   ROLE_LABELS,
+  type ActiveUserRole,
   type AppUser,
   type AuditLog,
   type Invitation,
@@ -42,7 +44,7 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
   const [inviteEmail, setInviteEmail] = useState('');
   const [inviteName, setInviteName] = useState('');
   const [invitePhone, setInvitePhone] = useState('');
-  const [inviteRole, setInviteRole] = useState<Exclude<UserRole, 'super_admin'>>('class_teacher');
+  const [inviteRole, setInviteRole] = useState<Exclude<ActiveUserRole, 'super_admin'>>('class_teacher');
   const [seeding, setSeeding] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
@@ -303,7 +305,7 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
               </h3>
             </div>
             <p className="text-xs text-slate-500">
-              Issue a verified role invitation for HOD, Class Teacher, Security Guard, Student, or Parent. (No Principal role exists.)
+              Issue a verified role invitation for HOD, Class Teacher, Security Guard, or Student. (No Principal or Guardian workspace roles exist.)
             </p>
             <div>
               <label className="block text-xs font-medium mb-1">Full Name</label>
@@ -341,7 +343,7 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
               <select
                 value={inviteRole}
                 onChange={(e) =>
-                  setInviteRole(e.target.value as Exclude<UserRole, 'super_admin'>)
+                  setInviteRole(e.target.value as Exclude<ActiveUserRole, 'super_admin'>)
                 }
                 className="w-full rounded-lg border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-3 py-2 text-sm"
               >
@@ -349,7 +351,6 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
                 <option value="class_teacher">Class Teacher</option>
                 <option value="security_guard">Security Guard</option>
                 <option value="student">Student</option>
-                <option value="guardian">Parent / Guardian</option>
               </select>
             </div>
             <button
@@ -395,7 +396,10 @@ export const SuperAdminPanel: React.FC<SuperAdminPanelProps> = ({
                             }
                             className="rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-950 px-2 py-1 text-xs"
                           >
-                            {(Object.keys(ROLE_LABELS) as UserRole[]).map((r) => (
+                            {(u.role === 'guardian'
+                              ? [...ACTIVE_ROLES, 'guardian' as UserRole]
+                              : ACTIVE_ROLES
+                            ).map((r) => (
                               <option key={r} value={r}>
                                 {ROLE_LABELS[r]}
                               </option>

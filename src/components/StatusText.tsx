@@ -25,7 +25,7 @@ const STATUS_META: Record<
     Icon: Clock,
   },
   pending_guardian: {
-    label: 'Awaiting Guardian',
+    label: 'Awaiting HOD',
     toneClass: 'text-blue-700 dark:text-blue-400',
     Icon: Clock,
   },
